@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Relic Bonk 3D — Stylized 3D Roguelike Arena Survivor</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="damage-layer"></div>
+  <div id="toast"></div>
+
+  <!-- Active HUD -->
+  <div id="hud" class="hidden">
+    <div>
+      <div class="hud-top">
+        <div class="hud-panel hud-left">
+          <div class="bar-row">
+            <span style="color:#f87171;width:32px">HP</span>
+            <div class="bar-track"><div id="hp-fill" class="bar-fill fill-hp" style="width:100%"></div></div>
+            <span id="hp-text">120/120</span>
+          </div>
+          <div class="bar-row" style="margin-bottom:0">
+            <span style="color:#38bdf8;width:32px">SHD</span>
+            <div class="bar-track"><div id="shield-fill" class="bar-fill fill-shield" style="width:100%"></div></div>
+            <span id="shield-text">20/20</span>
+          </div>
+          <div id="weapon-strip" class="weapon-strip"></div>
+        </div>
+
+        <div class="hud-panel hud-center">
+          <div id="stage-title" class="stage-title">Stage 1 · Sun-Baked Relic Courtyard</div>
+          <div id="timer-val" class="timer-val">00:00</div>
+          <div id="sub-status" class="sub-status">Boss in 75s</div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-panel stats-row">
+            <span id="kills-val">💀 0</span>
+            <span id="gold-val">🪙 0</span>
+            <span id="combo-val" style="color:#fbbf24"></span>
+          </div>
+          <div class="hud-actions">
+            <button id="btn-mute" type="button" class="icon-btn">SFX: ON</button>
+            <button id="btn-pause" type="button" class="icon-btn">Pause</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="boss-bar-wrap" class="hud-panel hidden">
+        <div id="boss-name" style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:4px;text-align:center">Bone Warlord</div>
+        <div class="bar-track" style="height:13px"><div id="boss-fill" class="bar-fill fill-boss" style="width:100%"></div></div>
+      </div>
+
+      <div id="shrine-bar-wrap" class="hud-panel hidden">
+        <div style="font-size:11px;font-weight:800;color:#fde68a;margin-bottom:4px;text-align:center">Charging Relic Shrine...</div>
+        <div class="bar-track" style="height:10px"><div id="shrine-fill" class="bar-fill fill-shrine" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div id="buff-row" class="buff-row"></div>
+      <div class="xp-wrap">
+        <span id="xp-label" class="xp-label">LV 1</span>
+        <div class="bar-track" style="height:10px"><div id="xp-fill" class="bar-fill fill-xp" style="width:0%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Title / Hero Select Overlay -->
+  <div id="title-overlay" class="overlay">
+    <div class="modal-card">
+      <span class="title-badge">3D Roguelike Arena Survivor · Three.js r187</span>
+      <h1 class="modal-title">RELIC BONK 3D</h1>
+      <p class="modal-sub">
+        Bonk relentless skeleton hordes across 3 atmospheric relic arenas. Jump, air-slam, charge shrines, stack 7 auto-firing weapons &amp; 6 tomes, and topple the Bone Warlord.
+      </p>
+
+      <div id="hero-grid" class="hero-grid">
+        <button type="button" class="hero-card selected" data-hero="knight">
+          <div class="hero-name" style="color:#f59e0b">Sir Bonk</div>
+          <div class="hero-role">Relic Vanguard · Relic Sword</div>
+          <div class="hero-passive">+20 Shield &amp; heavy cleave knockback</div>
+        </button>
+        <button type="button" class="hero-card" data-hero="mage">
+          <div class="hero-name" style="color:#38bdf8">Ignis</div>
+          <div class="hero-role">Cinder Arcanist · Firestaff</div>
+          <div class="hero-passive">+20% Blast Area &amp; +8% Spell Power</div>
+        </button>
+        <button type="button" class="hero-card" data-hero="barbarian">
+          <div class="hero-name" style="color:#ef4444">Crag</div>
+          <div class="hero-role">Obsidian Breaker · Orbiting Crags</div>
+          <div class="hero-passive">+18% Raw Damage &amp; Massive Slam</div>
+        </button>
+        <button type="button" class="hero-card" data-hero="rogue">
+          <div class="hero-name" style="color:#a855f7">Vex</div>
+          <div class="hero-role">Dusk Strider · Piercing Bow</div>
+          <div class="hero-passive">+16% Move Speed &amp; +25% Crit Chance</div>
+        </button>
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-start" type="button" class="btn-primary">ENTER ARENA</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button id="btn-glb-upload" type="button" class="btn-secondary">Load Sketchfab .GLB Hero</button>
+          <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+          <button id="btn-quality" type="button" class="btn-secondary">Graphics: High</button>
+          <button id="btn-touch-toggle" type="button" class="btn-secondary">Touch Pad: OFF</button>
+        </div>
+      </div>
+
+      <div class="controls-hint">
+        <span>Move: WASD/Arrows · Jump: Space · Dash: Shift · Air-Slam: C/Ctrl · Restart: R</span>
+        <span id="best-stats">Best Run: 0 Kills · 00:00 · Stage 1</span>
+      </div>
+      <div style="margin-top:8px">
+        <span id="model-status" class="model-status">Streaming CC0 KayKit 3D GLB models...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level-Up / Gold Chest Modal -->
+  <div id="level-overlay" class="overlay hidden">
+    <div class="modal-card">
+      <span class="title-badge">Choose Your Upgrade</span>
+      <h2 id="level-title" class="modal-title">Level Up!</h2>
+      <p id="level-sub" class="modal-sub">Pick 1 of 3 relic blessings (Keys 1–3 or Tap).</p>
+      <div id="upgrade-grid" class="upgrade-grid"></div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:440px;text-align:center">
+      <span class="title-badge">Paused</span>
+      <h2 class="modal-title">Take a Breather</h2>
+      <p class="modal-sub">Press Esc or P to jump right back into the horde.</p>
+      <div class="btn-row" style="justify-content:center">
+        <button id="btn-resume" type="button" class="btn-primary">Resume</button>
+        <button id="btn-restart-pause" type="button" class="btn-secondary">Restart Run</button>
+        <button id="btn-menu-pause" type="button" class="btn-secondary">Hero Select</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over / Victory Modal -->
+  <div id="end-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:480px;text-align:center">
+      <span id="end-badge" class="title-badge">BONKED OUT</span>
+      <h2 id="end-title" class="modal-title">Run Ended</h2>
+      <p id="end-summary" class="modal-sub"></p>
+      <div class="btn-row" style="justify-content:center">
+        <button id="btn-restart-end" type="button" class="btn-primary">Play Again</button>
+        <button id="btn-menu-end" type="button" class="btn-secondary">Change Hero</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile / Tablet Multi-Touch Controls -->
+  <div id="touch-controls" class="hidden">
+    <div id="joy-zone"><div id="joy-knob"></div></div>
+    <div class="touch-actions">
+      <button id="touch-jump" type="button" class="touch-btn">JUMP</button>
+      <button id="touch-dash" type="button" class="touch-btn">DASH</button>
+      <button id="touch-slam" type="button" class="touch-btn" style="grid-column:span 2;justify-self:center">SLAM</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "relic-bonk-3d",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Relic Bonk 3D — Megabonk-inspired 3D roguelike survivor web game built with Three.js r187 and CC0 animated GLB models",
+  "scripts": {
+    "test": "node tests/test_logic.mjs"
+  }
+}
