@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Relic Bonk 3D — Stylized 3D Roguelike Arena Survivor</title>
+  <title>Relic Bonk 3D — 8-Floor Stylized 3D Roguelike Arena Survivor</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
   {
@@ -35,10 +35,15 @@
             <span id="shield-text">20/20</span>
           </div>
           <div id="weapon-strip" class="weapon-strip"></div>
+          <div id="tome-strip" class="tome-strip"></div>
+          <div class="ability-row">
+            <span id="dash-pill" class="ability-pill">DASH READY</span>
+            <span id="slam-pill" class="ability-pill cooldown">SLAM (AIR)</span>
+          </div>
         </div>
 
         <div class="hud-panel hud-center">
-          <div id="stage-title" class="stage-title">Stage 1 · Sun-Baked Relic Courtyard</div>
+          <div id="stage-title" class="stage-title">Floor 1/8 · Sun-Baked Relic Courtyard</div>
           <div id="timer-val" class="timer-val">00:00</div>
           <div id="sub-status" class="sub-status">Boss in 75s</div>
         </div>
@@ -52,6 +57,9 @@
           <div class="hud-actions">
             <button id="btn-mute" type="button" class="icon-btn">SFX: ON</button>
             <button id="btn-pause" type="button" class="icon-btn">Pause</button>
+          </div>
+          <div class="minimap-wrap">
+            <canvas id="minimap" width="116" height="116"></canvas>
           </div>
         </div>
       </div>
@@ -79,40 +87,67 @@
   <!-- Title / Hero Select Overlay -->
   <div id="title-overlay" class="overlay">
     <div class="modal-card">
-      <span class="title-badge">3D Roguelike Arena Survivor · Three.js r187</span>
+      <div class="title-top-row">
+        <span class="title-badge">8-Floor 3D Roguelike Arena · Three.js r187</span>
+        <span id="vault-gold-badge" class="vault-gold-badge">Vault Gold: 0</span>
+      </div>
       <h1 class="modal-title">RELIC BONK 3D</h1>
       <p class="modal-sub">
-        Bonk relentless skeleton hordes across 3 atmospheric relic arenas. Jump, air-slam, charge shrines, stack 7 auto-firing weapons &amp; 6 tomes, and topple the Bone Warlord.
+        Conquer 8 escalating relic floors from the Sun-Baked Courtyard to the Throne of the Eternal Bonk. Jump, air-slam, charge shrines, stack 7 auto-firing weapons &amp; 6 tomes, and bank gold in your Relic Vault.
       </p>
+
+      <div id="continue-banner" class="continue-banner hidden">
+        <div id="continue-info" class="continue-info">Saved Run Available</div>
+        <div class="continue-actions">
+          <button id="btn-continue" type="button" class="btn-continue">Continue Saved Run</button>
+          <button id="btn-discard-save" type="button" class="btn-secondary">Discard</button>
+        </div>
+      </div>
 
       <div id="hero-grid" class="hero-grid">
         <button type="button" class="hero-card selected" data-hero="knight">
           <div class="hero-name" style="color:#f59e0b">Sir Bonk</div>
           <div class="hero-role">Relic Vanguard · Relic Sword</div>
           <div class="hero-passive">+20 Shield &amp; heavy cleave knockback</div>
+          <div class="hero-stats"><span class="hero-stat-tag">HP 120</span><span class="hero-stat-tag">SHD 20</span><span class="hero-stat-tag">CRIT 12%</span></div>
         </button>
         <button type="button" class="hero-card" data-hero="mage">
           <div class="hero-name" style="color:#38bdf8">Ignis</div>
           <div class="hero-role">Cinder Arcanist · Firestaff</div>
           <div class="hero-passive">+20% Blast Area &amp; +8% Spell Power</div>
+          <div class="hero-stats"><span class="hero-stat-tag">HP 95</span><span class="hero-stat-tag">SHD 15</span><span class="hero-stat-tag">CRIT 15%</span></div>
         </button>
         <button type="button" class="hero-card" data-hero="barbarian">
           <div class="hero-name" style="color:#ef4444">Crag</div>
           <div class="hero-role">Obsidian Breaker · Orbiting Crags</div>
           <div class="hero-passive">+18% Raw Damage &amp; Massive Slam</div>
+          <div class="hero-stats"><span class="hero-stat-tag">HP 135</span><span class="hero-stat-tag">SHD 10</span><span class="hero-stat-tag">CRIT 14%</span></div>
         </button>
         <button type="button" class="hero-card" data-hero="rogue">
           <div class="hero-name" style="color:#a855f7">Vex</div>
           <div class="hero-role">Dusk Strider · Piercing Bow</div>
           <div class="hero-passive">+16% Move Speed &amp; +25% Crit Chance</div>
+          <div class="hero-stats"><span class="hero-stat-tag">HP 90</span><span class="hero-stat-tag">SHD 12</span><span class="hero-stat-tag">CRIT 25%</span></div>
         </button>
       </div>
 
+      <!-- Persistent Relic Vault Meta-Progression -->
+      <div class="vault-section">
+        <div class="vault-header">
+          <span>Relic Vault · Permanent Upgrades</span>
+          <span style="font-weight:600;color:#94a3b8">Persists across runs &amp; save exports</span>
+        </div>
+        <div id="vault-grid" class="vault-grid"></div>
+      </div>
+
       <div class="btn-row">
-        <button id="btn-start" type="button" class="btn-primary">ENTER ARENA</button>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button id="btn-glb-upload" type="button" class="btn-secondary">Load Sketchfab .GLB Hero</button>
+        <button id="btn-start" type="button" class="btn-primary">ENTER FLOOR 1</button>
+        <div class="btn-group">
+          <button id="btn-glb-upload" type="button" class="btn-secondary">Load Sketchfab .GLB</button>
           <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+          <button id="btn-export-save" type="button" class="btn-secondary">Export Save</button>
+          <button id="btn-import-save" type="button" class="btn-secondary">Import Save</button>
+          <input id="save-file-input" type="file" accept=".json" class="hidden" />
           <button id="btn-quality" type="button" class="btn-secondary">Graphics: High</button>
           <button id="btn-touch-toggle" type="button" class="btn-secondary">Touch Pad: OFF</button>
         </div>
@@ -120,7 +155,7 @@
 
       <div class="controls-hint">
         <span>Move: WASD/Arrows · Jump: Space · Dash: Shift · Air-Slam: C/Ctrl · Restart: R</span>
-        <span id="best-stats">Best Run: 0 Kills · 00:00 · Stage 1</span>
+        <span id="best-stats">Best Run: 0 Kills · 00:00 · Floor 1/8</span>
       </div>
       <div style="margin-top:8px">
         <span id="model-status" class="model-status">Streaming CC0 KayKit 3D GLB models...</span>
@@ -140,12 +175,13 @@
 
   <!-- Pause Modal -->
   <div id="pause-overlay" class="overlay hidden">
-    <div class="modal-card" style="max-width:440px;text-align:center">
+    <div class="modal-card" style="max-width:460px;text-align:center">
       <span class="title-badge">Paused</span>
       <h2 class="modal-title">Take a Breather</h2>
-      <p class="modal-sub">Press Esc or P to jump right back into the horde.</p>
+      <p class="modal-sub">Press Esc or P to resume, or save your run to continue later.</p>
       <div class="btn-row" style="justify-content:center">
         <button id="btn-resume" type="button" class="btn-primary">Resume</button>
+        <button id="btn-save-exit" type="button" class="btn-continue">Save &amp; Exit</button>
         <button id="btn-restart-pause" type="button" class="btn-secondary">Restart Run</button>
         <button id="btn-menu-pause" type="button" class="btn-secondary">Hero Select</button>
       </div>
@@ -154,13 +190,13 @@
 
   <!-- Game Over / Victory Modal -->
   <div id="end-overlay" class="overlay hidden">
-    <div class="modal-card" style="max-width:480px;text-align:center">
+    <div class="modal-card" style="max-width:500px;text-align:center">
       <span id="end-badge" class="title-badge">BONKED OUT</span>
       <h2 id="end-title" class="modal-title">Run Ended</h2>
       <p id="end-summary" class="modal-sub"></p>
       <div class="btn-row" style="justify-content:center">
         <button id="btn-restart-end" type="button" class="btn-primary">Play Again</button>
-        <button id="btn-menu-end" type="button" class="btn-secondary">Change Hero</button>
+        <button id="btn-menu-end" type="button" class="btn-secondary">Relic Vault &amp; Heroes</button>
       </div>
     </div>
   </div>
