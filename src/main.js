@@ -1,4 +1,4 @@
-// Relic Bonk 3D — Main Three.js r187 Entry Point & Game Loop
+// Relic Bonk 3D — Main Three.js r187 Entry Point, 8-Floor Loop & Save Manager
 
 import * as THREE from 'three';
 import { ARENA_RADIUS, BOSS_SPAWN_TIME, HEROES, STAGES } from './config.js';
@@ -9,7 +9,15 @@ import {
   applyUpgrade,
   safeNormalize2D,
   computeDamage,
+  loadProfile,
   saveBestStats,
+  buyMetaUpgrade,
+  saveActiveRun,
+  loadActiveRun,
+  clearActiveRun,
+  restoreStateFromSave,
+  exportSaveData,
+  importSaveData,
 } from './state.js';
 import { SoundEngine } from './audio.js';
 import { AssetManager } from './assets.js';
@@ -49,6 +57,12 @@ let customHeroActive = false;
 
 const keys = new Set();
 
+function bankUnbankedGold() {
+  const unbanked = Math.max(0, state.gold - (state.bankedGold || 0));
+  state.bankedGold = state.gold;
+  saveBestStats(state, unbanked);
+}
+
 const ui = new UIManager({
   onSelectHero(heroId) {
     state.heroId = heroId;
@@ -56,20 +70,88 @@ const ui = new UIManager({
   },
   onStart(heroId) {
     sound.unlock();
+    clearActiveRun();
     startNewRun(heroId);
+  },
+  onContinueRun() {
+    sound.unlock();
+    const saved = loadActiveRun();
+    const restored = restoreStateFromSave(saved);
+    if (!restored) {
+      ui.showToast('Saved run could not be loaded.');
+      clearActiveRun();
+      ui.refreshTitleMeta();
+      return;
+    }
+    state = restored;
+    weaponSystem.clear();
+    enemySystem.clear();
+    arena.build(assets, state.stageIndex);
+    rebuildHeroVisual();
+    ui.setMode('playing', state);
+    const st = STAGES[state.stageIndex % STAGES.length];
+    ui.showToast(`Resumed Floor ${state.stageIndex + 1}/${STAGES.length}: ${st.name}`, 2500);
+  },
+  onDiscardSave() {
+    clearActiveRun();
+    ui.refreshTitleMeta();
+    ui.showToast('Saved run discarded.');
+  },
+  onBuyMeta(upgradeId) {
+    const res = buyMetaUpgrade(loadProfile(), upgradeId);
+    if (res.ok) {
+      sound.unlock();
+      sound.playChest();
+      ui.refreshTitleMeta();
+      ui.showToast('Relic Vault upgraded!');
+    } else if (res.reason) {
+      ui.showToast(res.reason);
+    }
+  },
+  onExportSave() {
+    try {
+      const json = exportSaveData();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'relic_bonk_3d_save.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ui.showToast('Save exported as relic_bonk_3d_save.json');
+    } catch {
+      ui.showToast('Could not export save file.');
+    }
+  },
+  async onImportSave(file) {
+    try {
+      const text = await file.text();
+      const res = importSaveData(text);
+      if (res.ok) {
+        ui.refreshTitleMeta();
+        ui.showToast('Save file imported! Relic Vault & run restored.');
+      } else {
+        ui.showToast(res.error || 'Invalid save file.');
+      }
+    } catch {
+      ui.showToast('Could not read save file.');
+    }
   },
   onRestart() {
     sound.unlock();
+    clearActiveRun();
     startNewRun(state.heroId);
   },
+  onSaveAndExit() {
+    bankUnbankedGold();
+    saveActiveRun(state);
+    returnToTitle();
+    ui.showToast('Run saved! Continue anytime from the title screen.');
+  },
   onReturnTitle() {
-    weaponSystem.clear();
-    enemySystem.clear();
-    state = createInitialState(state.heroId);
-    state.mode = 'title';
-    arena.build(assets, 0);
-    rebuildHeroVisual();
-    ui.setMode('title', state);
+    returnToTitle();
   },
   onTogglePause() {
     if (state.mode === 'playing') {
@@ -95,6 +177,7 @@ const ui = new UIManager({
     applyUpgrade(state, choice);
     state.pendingChoices = [];
     state.mode = 'playing';
+    saveActiveRun(state);
     ui.setMode('playing', state);
     ui.showToast(`Equipped ${choice.name}!`, 1700);
   },
@@ -128,7 +211,7 @@ const enemySystem = new EnemySystem(scene, assets, sound, {
   },
   onBossSpawn(boss) {
     shakeAmount = Math.max(shakeAmount, 0.9);
-    ui.showToast(`⚠️ ${boss.name} has entered the arena!`, 3000);
+    ui.showToast(`⚠️ ${boss.name} has entered Floor ${state.stageIndex + 1}!`, 3000);
   },
   onEnemyKilled(enemy) {
     state.kills += 1;
@@ -140,7 +223,10 @@ const enemySystem = new EnemySystem(scene, assets, sound, {
       enemySystem.magnetizeAllXP();
       arena.spawnPortal(enemy.x, enemy.z);
       shakeAmount = 1.2;
-      ui.showToast('🏆 Boss Defeated! Enter the Blue Portal!', 3500);
+      const nextMsg = state.stageIndex + 1 >= STAGES.length
+        ? '🏆 Eternal Bonklord Defeated! Enter the Portal for Victory!'
+        : `🏆 Boss Defeated! Enter the Blue Portal to Floor ${state.stageIndex + 2}!`;
+      ui.showToast(nextMsg, 3600);
     }
   },
   onPlayerHit(damage, pushX, pushZ) {
@@ -164,7 +250,8 @@ const enemySystem = new EnemySystem(scene, assets, sound, {
     if (p.hp <= 0) {
       p.hp = 0;
       state.mode = 'gameover';
-      saveBestStats(state);
+      bankUnbankedGold();
+      clearActiveRun();
       ui.setMode('gameover', state);
     }
   },
@@ -225,13 +312,23 @@ const weaponSystem = new WeaponSystem(
         const powerups = ['magnet', 'rage', 'shield', 'freeze', 'nuke'];
         enemySystem.spawnPickup(breakable.x, breakable.z, powerups[Math.floor(Math.random() * powerups.length)], 1);
       } else if (r < 0.7) {
-        enemySystem.spawnPickup(breakable.x, breakable.z, 'gold', 12);
+        enemySystem.spawnPickup(breakable.x, breakable.z, 'gold', 12 + state.stageIndex * 3);
       } else {
-        enemySystem.spawnPickup(breakable.x, breakable.z, 'xp', 14);
+        enemySystem.spawnPickup(breakable.x, breakable.z, 'xp', 14 + state.stageIndex * 4);
       }
     }
   }
 );
+
+function returnToTitle() {
+  weaponSystem.clear();
+  enemySystem.clear();
+  state = createInitialState(state.heroId);
+  state.mode = 'title';
+  arena.build(assets, 0);
+  rebuildHeroVisual();
+  ui.setMode('title', state);
+}
 
 function rebuildHeroVisual() {
   if (heroVisual) scene.remove(heroVisual.group);
@@ -255,14 +352,16 @@ function startNewRun(heroId) {
   enemySystem.clear();
   arena.build(assets, 0);
   rebuildHeroVisual();
+  saveActiveRun(state);
   ui.setMode('playing', state);
-  ui.showToast(`Stage 1: ${STAGES[0].name}`, 2400);
+  ui.showToast(`Floor 1/${STAGES.length}: ${STAGES[0].name}`, 2400);
 }
 
 function advanceStage() {
   if (state.stageIndex + 1 >= STAGES.length) {
     state.mode = 'victory';
-    saveBestStats(state);
+    bankUnbankedGold();
+    clearActiveRun();
     ui.setMode('victory', state);
     sound.playLevelUp();
     return;
@@ -275,14 +374,16 @@ function advanceStage() {
   state.player.x = 0;
   state.player.y = 0;
   state.player.z = 12;
-  state.player.hp = Math.min(state.player.maxHp, state.player.hp + Math.round(state.player.maxHp * 0.35));
+  state.player.hp = Math.min(state.player.maxHp, state.player.hp + Math.round(state.player.maxHp * 0.45));
   state.player.shield = state.player.maxShield;
 
   weaponSystem.clear();
   enemySystem.clear();
   arena.build(assets, state.stageIndex);
+  bankUnbankedGold();
+  saveActiveRun(state);
   sound.playLevelUp();
-  ui.showToast(`Stage ${state.stageIndex + 1}: ${STAGES[state.stageIndex].name}`, 2800);
+  ui.showToast(`Floor ${state.stageIndex + 1}/${STAGES.length}: ${STAGES[state.stageIndex].name} · Auto-Saved!`, 3000);
 }
 
 function checkLevelUp() {
@@ -491,7 +592,7 @@ window.addEventListener('keydown', e => {
     if (e.code === 'Space') { e.preventDefault(); state.player.jumpBuffer = 0.14; }
     else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') tryDash();
     else if (e.code === 'KeyC' || e.code === 'ControlLeft') trySlam();
-    else if (e.code === 'KeyR') startNewRun(state.heroId);
+    else if (e.code === 'KeyR') { clearActiveRun(); startNewRun(state.heroId); }
     else if (e.code === 'Escape' || e.code === 'KeyP') {
       state.mode = 'paused';
       ui.setMode('paused', state);
@@ -591,7 +692,7 @@ renderer.setAnimationLoop(() => {
     camera.position.z += (desiredCamZ - camera.position.z) * Math.min(1, 7.5 * dt);
     camera.lookAt(state.player.x, state.player.y + 1.1, state.player.z - 0.8);
 
-    ui.updateHUD(dt, state, enemySystem.boss, activeShrine, camera);
+    ui.updateHUD(dt, state, enemySystem.boss, activeShrine, camera, arena, enemySystem.enemies);
   }
 
   renderer.render(scene, camera);

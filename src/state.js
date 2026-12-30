@@ -1,6 +1,10 @@
-// Relic Bonk 3D — Shared Game State Contract & Pure Simulation Helpers
+// Relic Bonk 3D — Shared Game State Contract, Persistent Profile, Mid-Run Save & Export/Import
 
-import { HEROES, WEAPONS, TOMES, RARITIES, MAX_WEAPON_SLOTS } from './config.js';
+import { HEROES, WEAPONS, TOMES, RARITIES, MAX_WEAPON_SLOTS, META_UPGRADES, STAGES } from './config.js';
+
+const PROFILE_KEY = 'relic_bonk_3d_profile_v2';
+const LEGACY_BEST_KEY = 'relic_bonk_3d_best_v1';
+const RUN_SAVE_KEY = 'relic_bonk_3d_run_save_v2';
 
 export function safeNormalize2D(dx, dz) {
   const len = Math.hypot(dx, dz);
@@ -17,34 +21,95 @@ export function xpForLevel(level) {
   return Math.round(14 + (lv - 1) * 11 + Math.pow(lv - 1, 1.48) * 5);
 }
 
-export function loadBestStats() {
-  try {
-    const raw = window.localStorage?.getItem('relic_bonk_3d_best_v1');
-    if (!raw) return { bestKills: 0, bestTime: 0, bestStage: 1 };
-    const parsed = JSON.parse(raw);
-    return {
-      bestKills: Number(parsed.bestKills) || 0,
-      bestTime: Number(parsed.bestTime) || 0,
-      bestStage: Number(parsed.bestStage) || 1,
-    };
-  } catch {
-    return { bestKills: 0, bestTime: 0, bestStage: 1 };
-  }
+export function createDefaultProfile() {
+  return {
+    bestKills: 0,
+    bestTime: 0,
+    bestStage: 1,
+    vaultGold: 0,
+    totalRuns: 0,
+    meta: {
+      vitality: 0,
+      aegis: 0,
+      might: 0,
+      swift: 0,
+      precision: 0,
+    },
+  };
 }
 
-export function saveBestStats(state) {
-  try {
-    const prev = loadBestStats();
-    const next = {
-      bestKills: Math.max(prev.bestKills, state.kills),
-      bestTime: Math.max(prev.bestTime, Math.floor(state.elapsed)),
-      bestStage: Math.max(prev.bestStage, state.stageIndex + 1),
-    };
-    window.localStorage?.setItem('relic_bonk_3d_best_v1', JSON.stringify(next));
-    return next;
-  } catch {
-    return { bestKills: state.kills, bestTime: Math.floor(state.elapsed), bestStage: state.stageIndex + 1 };
+export function sanitizeProfile(raw) {
+  const base = createDefaultProfile();
+  if (!raw || typeof raw !== 'object') return base;
+  base.bestKills = Math.max(0, Math.floor(Number(raw.bestKills) || 0));
+  base.bestTime = Math.max(0, Math.floor(Number(raw.bestTime) || 0));
+  base.bestStage = clamp(Math.floor(Number(raw.bestStage) || 1), 1, STAGES.length);
+  base.vaultGold = Math.max(0, Math.floor(Number(raw.vaultGold) || 0));
+  base.totalRuns = Math.max(0, Math.floor(Number(raw.totalRuns) || 0));
+  if (raw.meta && typeof raw.meta === 'object') {
+    for (const [id, def] of Object.entries(META_UPGRADES)) {
+      base.meta[id] = clamp(Math.floor(Number(raw.meta[id]) || 0), 0, def.maxRank);
+    }
   }
+  return base;
+}
+
+export function loadProfile() {
+  try {
+    const raw = window.localStorage?.getItem(PROFILE_KEY);
+    if (raw) return sanitizeProfile(JSON.parse(raw));
+    const legacy = window.localStorage?.getItem(LEGACY_BEST_KEY);
+    if (legacy) return sanitizeProfile(JSON.parse(legacy));
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+  return createDefaultProfile();
+}
+
+export function saveProfile(profile) {
+  const clean = sanitizeProfile(profile);
+  try {
+    window.localStorage?.setItem(PROFILE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+  return clean;
+}
+
+export function loadBestStats() {
+  return loadProfile();
+}
+
+export function saveBestStats(state, goldToBank = 0) {
+  const prev = loadProfile();
+  const next = {
+    ...prev,
+    bestKills: Math.max(prev.bestKills, state.kills),
+    bestTime: Math.max(prev.bestTime, Math.floor(state.elapsed)),
+    bestStage: Math.max(prev.bestStage, state.stageIndex + 1),
+    vaultGold: prev.vaultGold + Math.max(0, Math.floor(goldToBank)),
+    totalRuns: prev.totalRuns + (goldToBank > 0 || state.mode === 'gameover' || state.mode === 'victory' ? 1 : 0),
+  };
+  return saveProfile(next);
+}
+
+export function getMetaUpgradeCost(upgradeId, currentRank) {
+  const def = META_UPGRADES[upgradeId];
+  if (!def) return Infinity;
+  return def.baseCost + currentRank * def.costStep;
+}
+
+export function buyMetaUpgrade(profile, upgradeId) {
+  const def = META_UPGRADES[upgradeId];
+  if (!def) return { ok: false, profile };
+  const clean = sanitizeProfile(profile);
+  const rank = clean.meta[upgradeId] || 0;
+  if (rank >= def.maxRank) return { ok: false, reason: 'Max rank reached', profile: clean };
+  const cost = getMetaUpgradeCost(upgradeId, rank);
+  if (clean.vaultGold < cost) return { ok: false, reason: 'Not enough Vault Gold', profile: clean };
+  clean.vaultGold -= cost;
+  clean.meta[upgradeId] = rank + 1;
+  return { ok: true, profile: saveProfile(clean) };
 }
 
 export function createWeaponInstance(weaponId) {
@@ -62,8 +127,17 @@ export function createWeaponInstance(weaponId) {
   };
 }
 
-export function createInitialState(heroId = 'knight') {
+export function createInitialState(heroId = 'knight', profile = null) {
   const hero = HEROES[heroId] || HEROES.knight;
+  const prof = sanitizeProfile(profile || (typeof window !== 'undefined' ? loadProfile() : null));
+  const m = prof.meta;
+
+  const maxHp = hero.baseHp + m.vitality * 15;
+  const maxShield = hero.baseShield + m.aegis * 10;
+  const damageMult = +(hero.baseDamage + m.might * 0.10).toFixed(3);
+  const moveSpeedMult = +(1.0 + m.swift * 0.06).toFixed(3);
+  const critChance = +(hero.baseCrit + m.precision * 0.05).toFixed(3);
+
   return {
     mode: 'title', // 'title' | 'playing' | 'paused' | 'levelup' | 'chest' | 'gameover' | 'victory'
     heroId: hero.id,
@@ -72,6 +146,7 @@ export function createInitialState(heroId = 'knight') {
     elapsed: 0,
     kills: 0,
     gold: 0,
+    bankedGold: 0,
     combo: 0,
     comboTimer: 0,
     level: 1,
@@ -96,17 +171,17 @@ export function createInitialState(heroId = 'knight') {
       dashTimer: 0,
       dashCooldown: 0,
       invulnTimer: 0,
-      hp: hero.baseHp,
-      maxHp: hero.baseHp,
-      shield: hero.baseShield,
-      maxShield: hero.baseShield,
+      hp: maxHp,
+      maxHp,
+      shield: maxShield,
+      maxShield,
       shieldRegenDelay: 0,
       speed: hero.baseSpeed,
-      damageMult: hero.baseDamage,
+      damageMult,
       attackSpeedMult: 1.0,
-      moveSpeedMult: 1.0,
+      moveSpeedMult,
       areaMult: hero.baseArea,
-      critChance: hero.baseCrit,
+      critChance,
       critDamage: 1.75,
       pickupRadius: 6.2,
     },
@@ -122,6 +197,177 @@ export function createInitialState(heroId = 'knight') {
     pendingChoices: [],
     shrineCount: 0,
   };
+}
+
+export function serializeActiveRun(state) {
+  return {
+    version: 2,
+    savedAt: Date.now(),
+    heroId: state.heroId,
+    stageIndex: state.stageIndex,
+    stageElapsed: Math.floor(state.stageElapsed),
+    elapsed: Math.floor(state.elapsed),
+    kills: state.kills,
+    gold: state.gold,
+    bankedGold: state.bankedGold || 0,
+    level: state.level,
+    xp: state.xp,
+    xpNeeded: state.xpNeeded,
+    shrineCount: state.shrineCount,
+    player: {
+      hp: Math.max(1, Math.ceil(state.player.hp)),
+      maxHp: state.player.maxHp,
+      shield: Math.ceil(state.player.shield),
+      maxShield: state.player.maxShield,
+      speed: state.player.speed,
+      damageMult: state.player.damageMult,
+      attackSpeedMult: state.player.attackSpeedMult,
+      moveSpeedMult: state.player.moveSpeedMult,
+      areaMult: state.player.areaMult,
+      critChance: state.player.critChance,
+      critDamage: state.player.critDamage,
+      pickupRadius: state.player.pickupRadius,
+    },
+    weapons: state.weapons.map(w => ({
+      id: w.id,
+      level: w.level,
+      damage: w.damage,
+      cooldown: w.cooldown,
+      count: w.count,
+      size: w.size,
+      knockback: w.knockback,
+    })),
+    tomes: { ...state.tomes },
+  };
+}
+
+export function restoreStateFromSave(saved) {
+  if (!saved || typeof saved !== 'object' || !HEROES[saved.heroId]) return null;
+  const state = createInitialState(saved.heroId, createDefaultProfile());
+  state.mode = 'playing';
+  state.stageIndex = clamp(Math.floor(Number(saved.stageIndex) || 0), 0, STAGES.length - 1);
+  state.stageElapsed = Math.max(0, Number(saved.stageElapsed) || 0);
+  state.elapsed = Math.max(0, Number(saved.elapsed) || 0);
+  state.kills = Math.max(0, Math.floor(Number(saved.kills) || 0));
+  state.gold = Math.max(0, Math.floor(Number(saved.gold) || 0));
+  state.bankedGold = Math.max(0, Math.floor(Number(saved.bankedGold) || 0));
+  state.level = Math.max(1, Math.floor(Number(saved.level) || 1));
+  state.xp = Math.max(0, Number(saved.xp) || 0);
+  state.xpNeeded = xpForLevel(state.level);
+  state.shrineCount = Math.max(0, Math.floor(Number(saved.shrineCount) || 0));
+
+  if (saved.player && typeof saved.player === 'object') {
+    const sp = saved.player;
+    state.player.maxHp = Math.max(40, Number(sp.maxHp) || state.player.maxHp);
+    state.player.hp = clamp(Number(sp.hp) || state.player.maxHp, 1, state.player.maxHp);
+    state.player.maxShield = Math.max(0, Number(sp.maxShield) || state.player.maxShield);
+    state.player.shield = clamp(Number(sp.shield) || state.player.maxShield, 0, state.player.maxShield);
+    state.player.speed = Math.max(6, Number(sp.speed) || state.player.speed);
+    state.player.damageMult = Math.max(0.5, Number(sp.damageMult) || state.player.damageMult);
+    state.player.attackSpeedMult = Math.max(0.5, Number(sp.attackSpeedMult) || 1.0);
+    state.player.moveSpeedMult = Math.max(0.5, Number(sp.moveSpeedMult) || 1.0);
+    state.player.areaMult = Math.max(0.5, Number(sp.areaMult) || 1.0);
+    state.player.critChance = Math.max(0, Number(sp.critChance) || 0.12);
+    state.player.critDamage = Math.max(1.2, Number(sp.critDamage) || 1.75);
+    state.player.pickupRadius = Math.max(4, Number(sp.pickupRadius) || 6.2);
+  }
+  state.player.x = 0;
+  state.player.y = 0;
+  state.player.z = 10;
+
+  if (Array.isArray(saved.weapons) && saved.weapons.length > 0) {
+    const validWeapons = saved.weapons
+      .filter(w => w && WEAPONS[w.id])
+      .slice(0, MAX_WEAPON_SLOTS)
+      .map(w => ({
+        id: w.id,
+        level: Math.max(1, Math.floor(Number(w.level) || 1)),
+        damage: Math.max(5, Number(w.damage) || WEAPONS[w.id].baseDamage),
+        cooldown: clamp(Number(w.cooldown) || WEAPONS[w.id].baseCooldown, 0.22, 4.0),
+        count: clamp(Math.floor(Number(w.count) || 1), 1, 8),
+        size: clamp(Number(w.size) || 1.0, 0.5, 2.6),
+        knockback: Math.max(1, Number(w.knockback) || WEAPONS[w.id].baseKnockback),
+        timer: 0.2,
+      }));
+    if (validWeapons.length > 0) state.weapons = validWeapons;
+  }
+
+  if (saved.tomes && typeof saved.tomes === 'object') {
+    state.tomes = {};
+    for (const [tid, lv] of Object.entries(saved.tomes)) {
+      if (TOMES[tid]) state.tomes[tid] = Math.max(0, Math.floor(Number(lv) || 0));
+    }
+  }
+  return state;
+}
+
+export function saveActiveRun(state) {
+  if (!state || state.mode === 'gameover' || state.mode === 'victory') return null;
+  const snapshot = serializeActiveRun(state);
+  try {
+    window.localStorage?.setItem(RUN_SAVE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage errors
+  }
+  return snapshot;
+}
+
+export function loadActiveRun() {
+  try {
+    const raw = window.localStorage?.getItem(RUN_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !HEROES[parsed.heroId]) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearActiveRun() {
+  try {
+    window.localStorage?.removeItem(RUN_SAVE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function exportSaveData() {
+  return JSON.stringify(
+    {
+      game: 'Relic Bonk 3D',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      profile: loadProfile(),
+      activeRun: loadActiveRun(),
+    },
+    null,
+    2
+  );
+}
+
+export function importSaveData(jsonText) {
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
+      return { ok: false, error: 'Invalid Relic Bonk save file.' };
+    }
+    const profile = saveProfile(parsed.profile);
+    let activeRun = null;
+    if (parsed.activeRun && restoreStateFromSave(parsed.activeRun)) {
+      activeRun = parsed.activeRun;
+      try {
+        window.localStorage?.setItem(RUN_SAVE_KEY, JSON.stringify(activeRun));
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      clearActiveRun();
+    }
+    return { ok: true, profile, activeRun };
+  } catch {
+    return { ok: false, error: 'Could not parse save file JSON.' };
+  }
 }
 
 export function rollRarity(rng = Math.random) {

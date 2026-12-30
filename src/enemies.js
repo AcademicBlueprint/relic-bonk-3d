@@ -1,4 +1,4 @@
-// Relic Bonk 3D — Enemy Hordes, Elites, Bone Warlord Boss, Drops & Particles
+// Relic Bonk 3D — Enemy Hordes, Elites, Escalating 8-Floor Bosses, Drops & Particles
 
 import * as THREE from 'three';
 import { ARENA_RADIUS, STAGES } from './config.js';
@@ -82,7 +82,6 @@ export class EnemySystem {
     } else if (type === 'chest') {
       mesh = this.assets.createPropInstance('prop_chest', 1.45);
     } else {
-      // Powerups: magnet | rage | shield | freeze | nuke
       const pCols = {
         magnet: 0x38bdf8,
         rage: 0xef4444,
@@ -101,10 +100,13 @@ export class EnemySystem {
   }
 
   spawnEnemy(typeName, state, isElite = false) {
-    if (this.enemies.length >= 68) return null;
+    const cap = Math.min(82, 62 + state.stageIndex * 3);
+    if (this.enemies.length >= cap) return null;
     const arch = ARCHETYPES[typeName] || ARCHETYPES.minion;
-    const stageScale = STAGES[state.stageIndex % STAGES.length].enemyScale;
-    const timeScale = 1 + state.stageElapsed * 0.012;
+    const stage = STAGES[state.stageIndex % STAGES.length];
+    const stageScale = stage.enemyScale;
+    const timeScale = 1 + state.stageElapsed * 0.013;
+    const floorSpeedBoost = 1 + state.stageIndex * 0.045;
 
     const ang = Math.random() * Math.PI * 2;
     const dist = 20 + Math.random() * 14;
@@ -134,6 +136,7 @@ export class EnemySystem {
     this.root.add(visual.group);
 
     const maxHp = Math.round(arch.hp * stageScale * timeScale * (isElite ? 4.2 : 1.0));
+    const dmgScale = 1 + (stageScale - 1) * 0.55;
     const enemy = {
       id: this.nextId++,
       type: typeName,
@@ -145,13 +148,13 @@ export class EnemySystem {
       vx: 0,
       vz: 0,
       radius: arch.radius * (isElite ? 1.3 : 1.0),
-      speed: arch.speed * (isElite ? 1.08 : 1.0),
-      damage: Math.round(arch.dmg * stageScale),
+      speed: arch.speed * floorSpeedBoost * (isElite ? 1.08 : 1.0),
+      damage: Math.round(arch.dmg * dmgScale),
       hp: maxHp,
       maxHp,
-      xp: Math.round(arch.xp * (isElite ? 4 : 1)),
+      xp: Math.round(arch.xp * (1 + state.stageIndex * 0.25) * (isElite ? 4 : 1)),
       ranged: Boolean(arch.ranged),
-      shootTimer: 2.2 + Math.random() * 1.5,
+      shootTimer: Math.max(1.4, 2.5 - state.stageIndex * 0.12) + Math.random() * 1.1,
       chillTimer: 0,
       alive: true,
     };
@@ -162,27 +165,29 @@ export class EnemySystem {
   spawnBoss(state) {
     if (this.boss && this.boss.alive) return;
     const stage = STAGES[state.stageIndex % STAGES.length];
-    const visual = this.assets.createCharacterInstance('enemy_warrior', 2.35);
+    const bossScale = 2.35 + Math.min(0.65, state.stageIndex * 0.08);
+    const visual = this.assets.createCharacterInstance('enemy_warrior', bossScale);
     const sx = 0;
     const sz = -28;
     visual.group.position.set(sx, 0, sz);
     this.assets.playAnim(visual, 'run');
 
     const crown = new THREE.Mesh(
-      new THREE.TorusGeometry(2.4, 0.18, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+      new THREE.TorusGeometry(2.45, 0.2, 8, 28),
+      new THREE.MeshBasicMaterial({ color: stage.runeGlow })
     );
     crown.rotation.x = Math.PI / 2;
-    crown.position.y = 0.18;
+    crown.position.y = 0.2;
     visual.group.add(crown);
 
     this.root.add(visual.group);
 
-    const maxHp = Math.round(1350 * stage.enemyScale);
+    const maxHp = Math.round(1350 * (stage.bossHpMult || stage.enemyScale));
+    const dmgScale = 1 + (stage.enemyScale - 1) * 0.48;
     this.boss = {
       id: this.nextId++,
       type: 'boss',
-      name: state.stageIndex === 0 ? 'Bone Warlord' : state.stageIndex === 1 ? 'Cinder Dreadlord' : 'Eclipse Sovereign',
+      name: stage.bossName || 'Bone Warlord',
       isElite: true,
       isBoss: true,
       visual,
@@ -190,14 +195,16 @@ export class EnemySystem {
       z: sz,
       vx: 0,
       vz: 0,
-      radius: 2.3,
-      speed: 5.2,
-      damage: Math.round(24 * stage.enemyScale),
+      radius: 2.35,
+      speed: 5.2 + state.stageIndex * 0.32,
+      damage: Math.round(24 * dmgScale),
       hp: maxHp,
       maxHp,
-      xp: 120,
-      slamTimer: 4.0,
-      novaTimer: 6.5,
+      xp: 120 + state.stageIndex * 45,
+      slamTimer: 3.6,
+      novaTimer: 5.4,
+      bossBolts: stage.bossBolts || 10,
+      bossSlamCount: stage.bossSlamCount || 1,
       chillTimer: 0,
       alive: true,
     };
@@ -222,12 +229,13 @@ export class EnemySystem {
       enemy.alive = false;
       enemy.visual.mixer?.stopAllAction();
       this.root.remove(enemy.visual.group);
-      this.spawnParticles(enemy.x, 1.2, enemy.z, enemy.isBoss ? 0xef4444 : 0xfbbf24, enemy.isBoss ? 22 : 7);
+      this.spawnParticles(enemy.x, 1.2, enemy.z, enemy.isBoss ? 0xef4444 : 0xfbbf24, enemy.isBoss ? 24 : 7);
 
-      // Guaranteed drops
+      // Guaranteed drops (gold scales slightly with floor)
       this.spawnPickup(enemy.x, enemy.z, 'xp', enemy.xp);
-      if (Math.random() < 0.25 || enemy.isElite) {
-        this.spawnPickup(enemy.x + 0.6, enemy.z - 0.5, 'gold', enemy.isElite ? 18 : 5);
+      const goldVal = Math.round((enemy.isBoss ? 45 : enemy.isElite ? 18 : 6) * (1 + (enemy.isBoss ? 0.3 : 0)));
+      if (Math.random() < 0.28 || enemy.isElite || enemy.isBoss) {
+        this.spawnPickup(enemy.x + 0.6, enemy.z - 0.5, 'gold', goldVal);
       }
       if (enemy.isElite || enemy.isBoss) {
         this.spawnPickup(enemy.x - 0.8, enemy.z + 0.8, 'chest', 1);
@@ -247,21 +255,24 @@ export class EnemySystem {
   update(dt, time, state, obstacles) {
     const p = state.player;
     const frozen = state.buffs.freeze > 0;
+    const stage = STAGES[state.stageIndex % STAGES.length];
 
-    // 1. Wave Spawner
+    // 1. Wave Spawner — scales with floor & elapsed time
     if (!frozen) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
-        const rate = Math.max(0.32, 1.35 - state.stageElapsed * 0.01 - state.stageIndex * 0.18);
-        this.spawnTimer = rate;
-        const batch = state.stageElapsed > 40 ? 3 : 2;
+        const baseRate = Math.max(0.24, (1.32 - state.stageElapsed * 0.009) / (stage.spawnRateMult || 1));
+        this.spawnTimer = baseRate;
+        const batch = state.stageIndex >= 5 ? 4 : state.stageElapsed > 36 || state.stageIndex >= 2 ? 3 : 2;
+        const floorBonus = state.stageIndex * 9;
         for (let i = 0; i < batch; i++) {
           const r = Math.random();
           let type = 'minion';
-          if (state.stageElapsed > 18 && r > 0.68) type = 'rogue';
-          if (state.stageElapsed > 32 && r > 0.84) type = 'mage';
-          if (state.stageElapsed > 45 && r > 0.92) type = 'warrior';
-          const isElite = state.stageElapsed > 25 && Math.random() < 0.045;
+          if (state.stageElapsed + floorBonus > 16 && r > 0.62) type = 'rogue';
+          if (state.stageElapsed + floorBonus > 30 && r > 0.78) type = 'mage';
+          if (state.stageElapsed + floorBonus > 44 && r > 0.88) type = 'warrior';
+          const eliteChance = stage.eliteChance || 0.05;
+          const isElite = (state.stageElapsed > 20 || state.stageIndex >= 3) && Math.random() < eliteChance;
           this.spawnEnemy(type, state, isElite);
         }
       }
@@ -354,26 +365,36 @@ export class EnemySystem {
       // Mage ranged attack
       if (e.ranged && !frozen) {
         e.shootTimer -= dt;
-        if (e.shootTimer <= 0 && toP.len < 22) {
-          e.shootTimer = 3.1;
-          this._spawnEnemyOrb(e.x, e.z, toP.x * 11.5, toP.z * 11.5, e.damage, 0xc084fc);
+        if (e.shootTimer <= 0 && toP.len < 23) {
+          e.shootTimer = Math.max(1.8, 3.1 - state.stageIndex * 0.14);
+          const orbSpd = 11.5 + state.stageIndex * 0.55;
+          this._spawnEnemyOrb(e.x, e.z, toP.x * orbSpd, toP.z * orbSpd, e.damage, 0xc084fc);
         }
       }
 
-      // Boss special attacks
+      // Boss special attacks — intensify across floors 1–8
       if (e.isBoss && !frozen) {
         e.slamTimer -= dt;
         if (e.slamTimer <= 0) {
-          e.slamTimer = 4.8;
-          this._spawnBossTelegraph(p.x, p.z, 5.4, 1.15, e.damage * 1.4);
+          e.slamTimer = Math.max(2.7, 4.7 - state.stageIndex * 0.24);
+          const slamCount = e.bossSlamCount || 1;
+          const baseDelay = Math.max(0.85, 1.15 - state.stageIndex * 0.04);
+          for (let s = 0; s < slamCount; s++) {
+            const ang = (s / Math.max(1, slamCount - 1)) * Math.PI * 2 + time;
+            const offR = s === 0 ? 0 : 6.2;
+            const tx = p.x + Math.cos(ang) * offR;
+            const tz = p.z + Math.sin(ang) * offR;
+            this._spawnBossTelegraph(tx, tz, 5.2 + state.stageIndex * 0.12, baseDelay + s * 0.18, e.damage * 1.35);
+          }
         }
         e.novaTimer -= dt;
         if (e.novaTimer <= 0) {
-          e.novaTimer = 6.2;
-          const bolts = 10;
+          e.novaTimer = Math.max(3.6, 6.0 - state.stageIndex * 0.28);
+          const bolts = e.bossBolts || 10;
+          const orbSpd = 12.2 + state.stageIndex * 0.65;
           for (let b = 0; b < bolts; b++) {
             const a = (b / bolts) * Math.PI * 2 + time;
-            this._spawnEnemyOrb(e.x, e.z, Math.cos(a) * 12.5, Math.sin(a) * 12.5, e.damage, 0xef4444);
+            this._spawnEnemyOrb(e.x, e.z, Math.cos(a) * orbSpd, Math.sin(a) * orbSpd, e.damage, 0xef4444);
           }
         }
       }
