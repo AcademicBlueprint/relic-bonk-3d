@@ -396,7 +396,7 @@ const enemySystem = new EnemySystem(scene, assets, sound, {
     state.score = (state.score || 0) + 150;
     if (wasm?.isReady()) wasm.recordParrySuccess();
     shakeAmount = Math.max(shakeAmount, 0.55);
-    weaponSystem.spawnParryVFX?.(state.player.x, state.player.z);
+    weaponSystem.spawnParryFlash(state.player.x, state.player.z);
     ui.spawnDamageNumber(state.player.x, 2.5, state.player.z, 'PARRY!', true, true, false, camera);
     if ((state.secretBuffs || []).includes('soul_mirror')) {
       state.player.shield = Math.min(state.player.maxShield, state.player.shield + 20);
@@ -549,26 +549,11 @@ const weaponSystem = new WeaponSystem(
 // Unified InputController (Keyboard, Mouse, Touch, Gamepad, Safe KeyR)
 const input = new InputController({
   getMode: () => state.mode,
-  onJump: () => {
-    if (state.mode === 'playing') state.player.jumpBuffer = 0.14;
+  isPlaying: () => state.mode === 'playing',
+  onTogglePause: () => {
+    ui.handlers.onTogglePause();
   },
-  onDash: () => {
-    if (state.mode === 'playing') tryDash();
-  },
-  onSlam: () => {
-    if (state.mode === 'playing') trySlam();
-  },
-  onMelee: () => {
-    if (state.mode === 'playing') tryActiveMelee();
-  },
-  onParry: () => {
-    if (state.mode === 'playing') tryParry();
-  },
-  onInteract: () => {
-    if (state.mode === 'playing') tryInteract();
-    else if (state.mode === 'lore') ui.handlers.onCloseModal();
-  },
-  onPauseToggle: () => {
+  onResumeFromModal: () => {
     if (state.mode === 'owl' || state.mode === 'lore') {
       ui.handlers.onCloseModal();
     } else {
@@ -578,8 +563,12 @@ const input = new InputController({
   onPickUpgrade: (idx) => {
     ui.handlers.onPickUpgrade(idx);
   },
-  onResetHint: () => {
+  onRequestResetConfirm: () => {
     ui.showToast('Press Esc → Pause Menu to Restart safely (R disabled to prevent accidental wipes).', 2200);
+  },
+  onResetTouch: () => {
+    ui.joyVec.x = 0;
+    ui.joyVec.y = 0;
   },
 });
 input.attach();
@@ -728,7 +717,7 @@ function tryParry() {
   p.parryCooldown = 1.65;
   if (wasm?.isReady()) wasm.triggerParry();
   sound.playDash();
-  weaponSystem.spawnParryVFX?.(p.x, p.z);
+  weaponSystem.spawnParryFlash(p.x, p.z);
 }
 
 function tryDash() {
@@ -820,7 +809,7 @@ function tryInteract() {
 
 function updatePlayer(dt, time, moveInput) {
   const p = state.player;
-  const move = safeNormalize2D(moveInput.x, moveInput.z);
+  const move = safeNormalize2D(moveInput.moveX, moveInput.moveZ);
   const moveSpeed = p.speed * p.moveSpeedMult * (p.dashTimer > 0 ? 2.65 : 1.0);
 
   if (p.dashTimer > 0) p.dashTimer -= dt;
@@ -1137,6 +1126,13 @@ renderer.setAnimationLoop(() => {
       wasm.step(dt, state.player.x, state.player.z);
       lastWasmMs = performance.now() - t0;
     }
+
+    if (input.consume('jump')) state.player.jumpBuffer = 0.14;
+    if (input.consume('dash')) tryDash();
+    if (input.consume('attack')) tryActiveMelee();
+    if (input.consume('parry')) tryParry();
+    if (input.consume('slam')) trySlam();
+    if (input.consume('interact')) tryInteract();
 
     updatePlayer(dt, totalTime, moveInput);
     const activeShrine = updateObjectives(dt);

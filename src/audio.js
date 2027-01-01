@@ -99,6 +99,14 @@ export class SoundEngine {
     this.floorIndex = Math.max(0, Math.min(7, floorIndex));
   }
 
+  setBgmVolume(v) {
+    this.setMusicVolume(v);
+  }
+
+  setBgmState(track, intensity = 0.3, floorIndex = 0) {
+    this.setMusicState(track, intensity, floorIndex);
+  }
+
   _startScheduler() {
     if (this._schedulerId || !this.ctx) return;
     this._nextNoteTime = this.ctx.currentTime + 0.06;
