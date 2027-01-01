@@ -1,10 +1,12 @@
 {
   "name": "relic-bonk-3d",
-  "version": "2.0.0",
+  "version": "2.5.0",
   "private": false,
   "type": "module",
-  "description": "Relic Bonk 3D v2.0 — 8-Floor Megabonk-inspired 3D roguelike survivor built with Three.js r187, CC0 animated GLB models, tactical minimap, and Relic Vault save system",
+  "description": "Relic Bonk 3D v2.5.0 — Rust/WASM + Three.js r187 8-Floor 3D Roguelike Arena Survivor with 130m arenas, Secret Chambers, Owl Statue saves, active 3-hit melee/Parry/Just-Dodge, and weapon evolutions",
   "scripts": {
-    "test": "node tests/test_logic.mjs"
+    "test": "node tests/test_logic.mjs",
+    "smoke": "node tests/smoke.mjs",
+    "build:wasm": "cd crate && wasm-pack build --target web --release --out-dir ../pkg"
   }
 }
