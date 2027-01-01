@@ -1,0 +1,7 @@
+node_modules/
+crate/target/
+pkg/
+_site/
+smoke.png
+smoke-restored.png
+.DS_Store

@@ -1,7 +1,8 @@
-// Relic Bonk 3D — Auto-Firing Megabonk Weapon Systems, Projectiles & Combat VFX
+// Relic Bonk 3D v2.5.0 — Balanced Auto-Weapons, Active 3-Hit Combo, Parry/Dodge VFX & Pooled Materials
 
 import * as THREE from 'three';
 import { computeDamage, safeNormalize2D } from './state.js';
+import { disposeObject } from './dispose.js';
 
 export class WeaponSystem {
   constructor(scene, sound, onHitEnemy, onDamageBreakable) {
@@ -18,7 +19,7 @@ export class WeaponSystem {
     this.orbitals = [];
     this.orbitAngle = 0;
 
-    // Shared geometries/materials for low draw-call overhead
+    // Shared geometries & cached materials
     this.geoSphere = new THREE.IcosahedronGeometry(0.42, 1);
     this.geoBone = new THREE.BoxGeometry(0.24, 0.24, 1.05);
     this.geoArrow = new THREE.ConeGeometry(0.18, 1.35, 6);
@@ -26,9 +27,36 @@ export class WeaponSystem {
     this.geoCrag = new THREE.DodecahedronGeometry(0.55, 0);
     this.geoRing = new THREE.RingGeometry(0.6, 1.0, 28);
     this.geoRing.rotateX(-Math.PI / 2);
+    this.geoWave = new THREE.TorusGeometry(0.95, 0.14, 6, 14, Math.PI);
+
+    this.matWave = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    this.matFire = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    this.matBone = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.4 });
+    this.matArrow = new THREE.MeshBasicMaterial({ color: 0xd8b4fe });
+    this.matCrag = new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.75,
+      roughness: 0.45,
+    });
+
+    this._sharedSet = new Set([
+      this.geoSphere,
+      this.geoBone,
+      this.geoArrow,
+      this.geoCrag,
+      this.geoRing,
+      this.geoWave,
+      this.matWave,
+      this.matFire,
+      this.matBone,
+      this.matArrow,
+      this.matCrag,
+    ]);
   }
 
   clear() {
+    disposeObject(this.root, this._sharedSet);
     while (this.root.children.length > 0) {
       this.root.remove(this.root.children[0]);
     }
@@ -59,6 +87,15 @@ export class WeaponSystem {
     });
   }
 
+  spawnParryFlash(x, z) {
+    this.spawnShockwave(x, z, 4.6, 0x38bdf8, 0.28);
+    this.spawnShockwave(x, z, 3.2, 0xfde047, 0.22);
+  }
+
+  spawnJustDodgeRing(x, z) {
+    this.spawnShockwave(x, z, 3.8, 0xc084fc, 0.30);
+  }
+
   spawnLightningBeam(p1, p2) {
     const points = [];
     const segs = 6;
@@ -84,7 +121,56 @@ export class WeaponSystem {
     });
   }
 
-  _findNearestEnemies(px, pz, enemies, count = 1, maxDist = 36) {
+  /**
+   * Executes active player-triggered 3-hit melee combo (Light 1 -> Light 2 -> Heavy Finisher).
+   */
+  triggerActiveMelee(step, state, enemies, breakables, wasm = null) {
+    const p = state.player;
+    const isFinisher = step === 3;
+    const mult = isFinisher ? 1.65 : step === 2 ? 1.18 : 1.0;
+    const posture = isFinisher ? 32 : step === 2 ? 16 : 12;
+    const radius = (isFinisher ? 6.6 : 4.8) * p.areaMult;
+    const dirX = Math.sin(p.yaw);
+    const dirZ = Math.cos(p.yaw);
+
+    if (isFinisher) this.sound.playComboFinisher?.();
+    else this.sound.playSlash();
+
+    this.spawnShockwave(
+      p.x + dirX * (isFinisher ? 2.0 : 1.4),
+      p.z + dirZ * (isFinisher ? 2.0 : 1.4),
+      radius,
+      isFinisher ? 0xf97316 : 0xfde047,
+      isFinisher ? 0.34 : 0.22
+    );
+
+    const baseDmg = Math.round(30 * mult);
+    let hitAny = false;
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - p.x;
+      const dz = e.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= radius + e.radius) {
+        const n = safeNormalize2D(dx, dz);
+        const dot = n.x * dirX + n.z * dirZ;
+        if (isFinisher || dot > -0.25 || dist < 2.4) {
+          const hit = wasm?.computeDamage?.(baseDmg, isFinisher ? 0.25 : 0.08) || computeDamage(baseDmg, p, isFinisher ? 0.25 : 0.08);
+          this.onHitEnemy(e, hit, n.x * (isFinisher ? 14 : 8), n.z * (isFinisher ? 14 : 8), false, posture, 'combo');
+          hitAny = true;
+        }
+      }
+    }
+    for (const b of breakables) {
+      if (!b.alive) continue;
+      if (Math.hypot(b.x - p.x, b.z - p.z) <= radius + b.radius) {
+        this.onDamageBreakable(b, 35);
+      }
+    }
+    return hitAny;
+  }
+
+  _findNearestEnemies(px, pz, enemies, count = 1, maxDist = 38) {
     const scored = [];
     for (const e of enemies) {
       if (!e.alive) continue;
@@ -95,16 +181,10 @@ export class WeaponSystem {
     return scored.slice(0, count).map(s => s.e);
   }
 
-  _syncOrbitals(state, cragWeapon) {
+  _syncOrbitals(cragWeapon) {
     const desired = cragWeapon ? cragWeapon.count : 0;
     while (this.orbitals.length < desired) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0xb45309,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 0.75,
-        roughness: 0.45,
-      });
-      const mesh = new THREE.Mesh(this.geoCrag, mat);
+      const mesh = new THREE.Mesh(this.geoCrag, this.matCrag);
       this.root.add(mesh);
       this.orbitals.push({ mesh, hitCooldowns: new Map() });
     }
@@ -114,16 +194,18 @@ export class WeaponSystem {
     }
   }
 
-  update(dt, state, enemies, breakables) {
+  update(dt, state, enemies, breakables, wasm = null) {
     const p = state.player;
-    const rageBonus = state.buffs.rage > 0 ? 1.45 : 1.0;
+    const cappedAspd = Math.min(2.75, p.attackSpeedMult);
+    const rageBonus = state.buffs.rage > 0 ? 1.35 : 1.0;
     p.rageActive = state.buffs.rage > 0;
 
     // 1. Sync & update Orbiting Crags
     const cragWep = state.weapons.find(w => w.id === 'crags');
-    this._syncOrbitals(state, cragWep);
+    this._syncOrbitals(cragWep);
     if (cragWep && this.orbitals.length > 0) {
-      this.orbitAngle += dt * (2.6 + cragWep.level * 0.18) * p.attackSpeedMult;
+      const evoBoost = cragWep.evolved ? 1.35 : 1.0;
+      this.orbitAngle += dt * (2.6 + cragWep.level * 0.16) * cappedAspd * evoBoost;
       const orbitR = 3.2 * cragWep.size * p.areaMult;
       const rockScale = 0.78 * cragWep.size;
       for (let i = 0; i < this.orbitals.length; i++) {
@@ -146,9 +228,9 @@ export class WeaponSystem {
           const dist = Math.hypot(e.x - ox, e.z - oz);
           if (dist < e.radius + 0.8 * rockScale) {
             orb.hitCooldowns.set(e.id, 0.36);
-            const hit = computeDamage(cragWep.damage, p);
+            const hit = wasm?.computeDamage?.(cragWep.damage, 0) || computeDamage(cragWep.damage, p);
             const dir = safeNormalize2D(e.x - p.x, e.z - p.z);
-            this.onHitEnemy(e, hit, dir.x * cragWep.knockback, dir.z * cragWep.knockback);
+            this.onHitEnemy(e, hit, dir.x * cragWep.knockback, dir.z * cragWep.knockback, false, 6, 'crags');
           }
         }
         for (const b of breakables) {
@@ -163,7 +245,7 @@ export class WeaponSystem {
     // 2. Auto-fire all other weapons
     for (const w of state.weapons) {
       if (w.id === 'crags') continue;
-      w.timer -= dt * p.attackSpeedMult * rageBonus;
+      w.timer -= dt * cappedAspd * rageBonus;
       if (w.timer > 0) continue;
       w.timer = w.cooldown;
 
@@ -179,7 +261,7 @@ export class WeaponSystem {
           if (n.len > 0) { dirX = n.x; dirZ = n.z; }
         }
         const slashRadius = 5.4 * area;
-        this.spawnShockwave(p.x + dirX * 1.4, p.z + dirZ * 1.4, slashRadius, 0xfbbf24, 0.24);
+        this.spawnShockwave(p.x + dirX * 1.4, p.z + dirZ * 1.4, slashRadius, w.evolved ? 0xfde047 : 0xfbbf24, 0.24);
 
         for (const e of enemies) {
           if (!e.alive) continue;
@@ -189,9 +271,9 @@ export class WeaponSystem {
           if (dist <= slashRadius + e.radius) {
             const n = safeNormalize2D(dx, dz);
             const dot = n.x * dirX + n.z * dirZ;
-            if (dot > -0.25 || dist < 2.2) {
-              const hit = computeDamage(w.damage, p);
-              this.onHitEnemy(e, hit, n.x * w.knockback, n.z * w.knockback);
+            if ((dot > -0.25 || dist < 2.2) && (!wasm || wasm.tryWeaponHit('sword', e.id))) {
+              const hit = wasm?.computeDamage?.(w.damage, 0) || computeDamage(w.damage, p);
+              this.onHitEnemy(e, hit, n.x * w.knockback, n.z * w.knockback, false, w.evolved ? 14 : 8, 'sword');
             }
           }
         }
@@ -202,23 +284,22 @@ export class WeaponSystem {
           }
         }
 
-        // Launch forward slash projectile waves for extra count
-        for (let i = 0; i < w.count; i++) {
-          const spread = (i - (w.count - 1) / 2) * 0.24;
+        const waveCount = w.count + (w.evolved ? 1 : 0);
+        for (let i = 0; i < waveCount; i++) {
+          const spread = (i - (waveCount - 1) / 2) * 0.24;
           const cos = Math.cos(spread);
           const sin = Math.sin(spread);
           const vx = (dirX * cos - dirZ * sin) * 20;
           const vz = (dirX * sin + dirZ * cos) * 20;
-          const mesh = new THREE.Mesh(
-            new THREE.TorusGeometry(0.95 * area, 0.14, 6, 14, Math.PI),
-            new THREE.MeshBasicMaterial({ color: 0xfde047 })
-          );
+          const mesh = new THREE.Mesh(this.geoWave, this.matWave);
+          mesh.scale.setScalar(area);
           mesh.rotation.x = Math.PI / 2;
           mesh.rotation.z = -Math.atan2(vx, vz);
           mesh.position.set(p.x, p.y + 1.15, p.z);
           this.root.add(mesh);
           this.projectiles.push({
             kind: 'wave',
+            weaponId: 'sword',
             mesh,
             x: p.x,
             y: p.y + 1.15,
@@ -226,7 +307,7 @@ export class WeaponSystem {
             vx,
             vz,
             radius: 1.25 * area,
-            damage: Math.round(w.damage * 0.72),
+            damage: Math.round(w.damage * 0.68),
             knockback: w.knockback * 0.65,
             pierce: 4,
             bounces: 0,
@@ -235,7 +316,8 @@ export class WeaponSystem {
           });
         }
       } else if (w.id === 'lightning') {
-        const targets = this._findNearestEnemies(p.x, p.z, enemies, w.count + 1, 24 * area);
+        const chainCount = w.count + (w.evolved ? 3 : 1);
+        const targets = this._findNearestEnemies(p.x, p.z, enemies, chainCount, 24 * area);
         if (targets.length > 0) {
           this.sound.playLightning();
           let prevPos = new THREE.Vector3(p.x, p.y + 2.0, p.z);
@@ -243,27 +325,25 @@ export class WeaponSystem {
             const targetPos = new THREE.Vector3(t.x, 1.4, t.z);
             this.spawnLightningBeam(prevPos, targetPos);
             this.spawnShockwave(t.x, t.z, 2.2 * area, 0x38bdf8, 0.22);
-            const hit = computeDamage(w.damage, p);
+            const hit = wasm?.computeDamage?.(w.damage, 0) || computeDamage(w.damage, p);
             const n = safeNormalize2D(t.x - p.x, t.z - p.z);
-            this.onHitEnemy(t, hit, n.x * w.knockback, n.z * w.knockback);
+            this.onHitEnemy(t, hit, n.x * w.knockback, n.z * w.knockback, false, 7, 'lightning');
             prevPos = targetPos;
           }
         }
       } else if (w.id === 'firestaff') {
-        const targets = this._findNearestEnemies(p.x, p.z, enemies, w.count, 32);
+        const targets = this._findNearestEnemies(p.x, p.z, enemies, w.count, 34);
         if (targets.length > 0) {
           this.sound.playFireball();
           for (const t of targets) {
             const n = safeNormalize2D(t.x - p.x, t.z - p.z);
-            const mesh = new THREE.Mesh(
-              this.geoSphere,
-              new THREE.MeshBasicMaterial({ color: 0xf97316 })
-            );
+            const mesh = new THREE.Mesh(this.geoSphere, this.matFire);
             mesh.scale.setScalar(1.05 * area);
             mesh.position.set(p.x, p.y + 1.35, p.z);
             this.root.add(mesh);
             this.projectiles.push({
               kind: 'fireball',
+              weaponId: 'firestaff',
               mesh,
               x: p.x,
               y: p.y + 1.35,
@@ -271,7 +351,7 @@ export class WeaponSystem {
               vx: n.x * 22,
               vz: n.z * 22,
               radius: 0.75 * area,
-              blastRadius: 4.5 * area,
+              blastRadius: (w.evolved ? 6.0 : 4.5) * area,
               damage: w.damage,
               knockback: w.knockback,
               pierce: 1,
@@ -287,15 +367,13 @@ export class WeaponSystem {
           this.sound.playBonk(false);
           for (const t of targets) {
             const n = safeNormalize2D(t.x - p.x, t.z - p.z);
-            const mesh = new THREE.Mesh(
-              this.geoBone,
-              new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x94a3b8, emissiveIntensity: 0.4 })
-            );
+            const mesh = new THREE.Mesh(this.geoBone, this.matBone);
             mesh.scale.setScalar(area);
             mesh.position.set(p.x, p.y + 1.2, p.z);
             this.root.add(mesh);
             this.projectiles.push({
               kind: 'bone',
+              weaponId: 'bone',
               mesh,
               x: p.x,
               y: p.y + 1.2,
@@ -306,28 +384,26 @@ export class WeaponSystem {
               damage: w.damage,
               knockback: w.knockback,
               pierce: 1,
-              bounces: 2 + Math.floor(w.level / 2),
+              bounces: (w.evolved ? 6 : 2) + Math.floor(w.level / 2),
               hitIds: new Set(),
               life: 2.2,
             });
           }
         }
       } else if (w.id === 'bow') {
-        const targets = this._findNearestEnemies(p.x, p.z, enemies, w.count, 36);
+        const targets = this._findNearestEnemies(p.x, p.z, enemies, w.count, 38);
         if (targets.length > 0) {
           this.sound.playSlash();
           for (const t of targets) {
             const n = safeNormalize2D(t.x - p.x, t.z - p.z);
-            const mesh = new THREE.Mesh(
-              this.geoArrow,
-              new THREE.MeshBasicMaterial({ color: 0xd8b4fe })
-            );
+            const mesh = new THREE.Mesh(this.geoArrow, this.matArrow);
             mesh.scale.setScalar(area);
             mesh.position.set(p.x, p.y + 1.25, p.z);
             mesh.rotation.y = Math.atan2(n.x, n.z);
             this.root.add(mesh);
             this.projectiles.push({
               kind: 'arrow',
+              weaponId: 'bow',
               mesh,
               x: p.x,
               y: p.y + 1.25,
@@ -337,25 +413,25 @@ export class WeaponSystem {
               radius: 0.55 * area,
               damage: w.damage,
               knockback: w.knockback,
-              pierce: 3 + Math.floor(w.level / 2),
+              pierce: (w.evolved ? 7 : 3) + Math.floor(w.level / 2),
               bounces: 0,
-              bonusCrit: 0.22,
+              bonusCrit: w.evolved ? 0.35 : 0.22,
               hitIds: new Set(),
               life: 1.5,
             });
           }
         }
       } else if (w.id === 'frost') {
-        const novaR = 6.2 * area;
+        const novaR = (w.evolved ? 8.0 : 6.2) * area;
         this.spawnShockwave(p.x, p.z, novaR, 0x67e8f9, 0.42);
         for (const e of enemies) {
           if (!e.alive) continue;
           const dist = Math.hypot(e.x - p.x, e.z - p.z);
           if (dist <= novaR + e.radius) {
             e.chillTimer = Math.max(e.chillTimer || 0, 2.4);
-            const hit = computeDamage(w.damage, p);
+            const hit = wasm?.computeDamage?.(w.damage, 0) || computeDamage(w.damage, p);
             const n = safeNormalize2D(e.x - p.x, e.z - p.z);
-            this.onHitEnemy(e, hit, n.x * w.knockback, n.z * w.knockback, true);
+            this.onHitEnemy(e, hit, n.x * w.knockback, n.z * w.knockback, true, 6, 'frost');
           }
         }
       }
@@ -384,8 +460,12 @@ export class WeaponSystem {
         for (const e of enemies) {
           if (!e.alive || pr.hitIds.has(e.id)) continue;
           if (Math.hypot(e.x - pr.x, e.z - pr.z) < e.radius + pr.radius) {
+            if (pr.kind === 'wave' && wasm && !wasm.tryWeaponHit('sword', e.id)) {
+              pr.hitIds.add(e.id);
+              continue;
+            }
             pr.hitIds.add(e.id);
-            const hit = computeDamage(pr.damage, p, pr.bonusCrit || 0);
+            const hit = wasm?.computeDamage?.(pr.damage, pr.bonusCrit || 0) || computeDamage(pr.damage, p, pr.bonusCrit || 0);
             const n = safeNormalize2D(pr.vx, pr.vz);
 
             if (pr.kind === 'fireball') {
@@ -394,14 +474,14 @@ export class WeaponSystem {
                 if (!aoE.alive) continue;
                 if (Math.hypot(aoE.x - pr.x, aoE.z - pr.z) <= pr.blastRadius + aoE.radius) {
                   const dir = safeNormalize2D(aoE.x - pr.x, aoE.z - pr.z);
-                  const aoHit = computeDamage(pr.damage, p);
-                  this.onHitEnemy(aoE, aoHit, dir.x * pr.knockback, dir.z * pr.knockback);
+                  const aoHit = wasm?.computeDamage?.(pr.damage, 0) || computeDamage(pr.damage, p);
+                  this.onHitEnemy(aoE, aoHit, dir.x * pr.knockback, dir.z * pr.knockback, false, 9, pr.weaponId);
                 }
               }
               remove = true;
               break;
             } else {
-              this.onHitEnemy(e, hit, n.x * pr.knockback, n.z * pr.knockback);
+              this.onHitEnemy(e, hit, n.x * pr.knockback, n.z * pr.knockback, false, 7, pr.weaponId);
               if (pr.bounces > 0) {
                 pr.bounces -= 1;
                 const nextTarget = this._findNearestEnemies(pr.x, pr.z, enemies.filter(x => x.alive && !pr.hitIds.has(x.id)), 1, 18)[0];
