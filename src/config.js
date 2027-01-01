@@ -1,6 +1,7 @@
-// Relic Bonk 3D — Central Configuration, Asset Registry, 8 Escalating Floors & Meta-Progression
+// Relic Bonk 3D v2.5.0 — Central Configuration, Asset Registry, 8 Big Floors, Difficulties, Lore, Secret Buffs & Evolutions
 
-export const ARENA_RADIUS = 56;
+export const ARENA_RADIUS = 130;
+export const SECRET_CHAMBER_RADIUS = 28;
 export const MAX_WEAPON_SLOTS = 4;
 export const BOSS_SPAWN_TIME = 75; // seconds per floor
 
@@ -27,6 +28,61 @@ export const ASSET_URLS = {
   prop_barrel: `${DUNG_BASE}/barrel_large.gltf.glb`,
   prop_crates: `${DUNG_BASE}/crates_stacked.gltf.glb`,
   prop_banner: `${DUNG_BASE}/banner_patternA_red.gltf.glb`,
+};
+
+export const DIFFICULTIES = {
+  pilgrim: {
+    id: 'pilgrim',
+    numId: 0,
+    name: 'Pilgrim',
+    subtitle: 'Story & Exploration',
+    color: '#22c55e',
+    enemyHpMult: 0.75,
+    enemyDmgMult: 0.70,
+    bossTelegraphSpeed: 0.85,
+    healMult: 1.25,
+    vaultGoldMult: 0.85,
+    scoreMult: 0.75,
+  },
+  vanguard: {
+    id: 'vanguard',
+    numId: 1,
+    name: 'Vanguard',
+    subtitle: 'Balanced Relic Standard',
+    color: '#38bdf8',
+    enemyHpMult: 1.0,
+    enemyDmgMult: 1.0,
+    bossTelegraphSpeed: 1.0,
+    healMult: 1.0,
+    vaultGoldMult: 1.0,
+    scoreMult: 1.0,
+  },
+  relic_hunter: {
+    id: 'relic_hunter',
+    numId: 2,
+    name: 'Relic Hunter',
+    subtitle: 'Relentless Hordes · 1.45x Score',
+    color: '#f59e0b',
+    enemyHpMult: 1.45,
+    enemyDmgMult: 1.35,
+    bossTelegraphSpeed: 1.18,
+    healMult: 0.85,
+    vaultGoldMult: 1.35,
+    scoreMult: 1.45,
+  },
+  eternal_nightmare: {
+    id: 'eternal_nightmare',
+    numId: 3,
+    name: 'Eternal Nightmare',
+    subtitle: 'Lethal Bosses · 2.1x Score',
+    color: '#ef4444',
+    enemyHpMult: 2.1,
+    enemyDmgMult: 1.85,
+    bossTelegraphSpeed: 1.35,
+    healMult: 0.65,
+    vaultGoldMult: 1.85,
+    scoreMult: 2.1,
+  },
 };
 
 export const HEROES = {
@@ -186,6 +242,79 @@ export const WEAPONS = {
   },
 };
 
+export const WEAPON_EVOLUTIONS = {
+  sword: {
+    id: 'solar_greatsword',
+    weaponId: 'sword',
+    tomeId: 'might',
+    name: 'Solar Greatsword',
+    color: '#fde047',
+    desc: 'Unleashes twin solar shockwaves that shred boss posture.',
+    damageBonus: 1.35,
+    sizeBonus: 1.25,
+  },
+  lightning: {
+    id: 'tempest_conduit',
+    weaponId: 'lightning',
+    tomeId: 'haste',
+    name: 'Tempest Conduit',
+    color: '#0ea5e9',
+    desc: 'Forked storm-arcs chain across 6 targets at blinding cadence.',
+    damageBonus: 1.30,
+    sizeBonus: 1.2,
+  },
+  firestaff: {
+    id: 'supernova_core',
+    weaponId: 'firestaff',
+    tomeId: 'aegis',
+    name: 'Supernova Core',
+    color: '#fb7185',
+    desc: 'Collapsing firestars detonate twice and fortify your shield.',
+    damageBonus: 1.38,
+    sizeBonus: 1.3,
+  },
+  crags: {
+    id: 'cataclysm_ring',
+    weaponId: 'crags',
+    tomeId: 'swiftness',
+    name: 'Cataclysm Ring',
+    color: '#f59e0b',
+    desc: 'Molten monoliths orbit at hyper-velocity with heavy knockback.',
+    damageBonus: 1.32,
+    sizeBonus: 1.25,
+  },
+  bone: {
+    id: 'reaper_chakram',
+    weaponId: 'bone',
+    tomeId: 'magnet',
+    name: 'Reaper Chakram',
+    color: '#e2e8f0',
+    desc: 'Homing bone-discs ricochet 7 times and harvest nearby XP.',
+    damageBonus: 1.30,
+    sizeBonus: 1.2,
+  },
+  bow: {
+    id: 'phantom_ballista',
+    weaponId: 'bow',
+    tomeId: 'precision',
+    name: 'Phantom Ballista',
+    color: '#d946ef',
+    desc: 'Spectral rail-bolts pierce entire lines with lethal crit surge.',
+    damageBonus: 1.40,
+    sizeBonus: 1.2,
+  },
+  frost: {
+    id: 'glacier_sanctuary',
+    weaponId: 'frost',
+    tomeId: 'aegis',
+    name: 'Glacier Sanctuary',
+    color: '#22d3ee',
+    desc: 'Absolute-zero pulses shatter chilled enemies and slow bosses.',
+    damageBonus: 1.30,
+    sizeBonus: 1.3,
+  },
+};
+
 export const TOMES = {
   might: {
     id: 'might',
@@ -194,7 +323,7 @@ export const TOMES = {
     tag: 'Damage',
     color: '#ef4444',
     stat: 'damageMult',
-    step: 0.16,
+    step: 0.14,
     unit: '% Damage',
     desc: 'Amplifies all weapon and air-slam damage.',
   },
@@ -205,9 +334,9 @@ export const TOMES = {
     tag: 'Attack Speed',
     color: '#f59e0b',
     stat: 'attackSpeedMult',
-    step: 0.14,
+    step: 0.12,
     unit: '% Attack Speed',
-    desc: 'Fires all weapons faster.',
+    desc: 'Fires all weapons faster (capped at 275%).',
   },
   swiftness: {
     id: 'swiftness',
@@ -240,7 +369,7 @@ export const TOMES = {
     stat: 'critChance',
     step: 0.08,
     unit: '% Crit Chance',
-    desc: 'Increases critical hit chance (overflows past 100% for Super Crits!).',
+    desc: 'Increases critical hit chance (overflows into Tier-2 Super Crits!).',
   },
   aegis: {
     id: 'aegis',
@@ -254,6 +383,116 @@ export const TOMES = {
     desc: 'Expands your rechargeable Shield barrier and restores HP.',
   },
 };
+
+export const SECRET_BUFFS = [
+  {
+    floor: 0,
+    id: 'phoenix_ember',
+    name: 'Phoenix Ember',
+    color: '#fb923c',
+    desc: '+25 Max HP & revives once per run at 40% HP.',
+    apply: (s) => { s.player.maxHp += 25; s.player.hp = Math.min(s.player.maxHp, s.player.hp + 25); s.phoenixReviveAvailable = true; },
+  },
+  {
+    floor: 1,
+    id: 'vampiric_fang',
+    name: 'Vampiric Fang',
+    color: '#ef4444',
+    desc: 'Restores 2 HP on every 5th enemy slain.',
+    apply: (s) => { s.vampiricFang = true; },
+  },
+  {
+    floor: 2,
+    id: 'chrono_echo',
+    name: 'Chrono Echo',
+    color: '#38bdf8',
+    desc: '+15% Attack Speed & +20% Dash recharge.',
+    apply: (s) => { s.player.attackSpeedMult = Math.min(2.75, +(s.player.attackSpeedMult + 0.15).toFixed(3)); },
+  },
+  {
+    floor: 3,
+    id: 'titans_poise',
+    name: "Titan's Poise",
+    color: '#facc15',
+    desc: '+30 Max Shield & +35% Boss Posture damage.',
+    apply: (s) => { s.player.maxShield += 30; s.player.shield = s.player.maxShield; s.postureBonusMult = 1.35; },
+  },
+  {
+    floor: 4,
+    id: 'aether_conduit',
+    name: 'Aether Conduit',
+    color: '#2dd4bf',
+    desc: '+22% Weapon Area & +4m Pickup Pull.',
+    apply: (s) => { s.player.areaMult = +(s.player.areaMult + 0.22).toFixed(3); s.player.pickupRadius += 4; },
+  },
+  {
+    floor: 5,
+    id: 'shadowstep',
+    name: 'Shadowstep',
+    color: '#c084fc',
+    desc: '+12% Move Speed & +12% Crit Chance.',
+    apply: (s) => { s.player.moveSpeedMult = +(s.player.moveSpeedMult + 0.12).toFixed(3); s.player.critChance = +(s.player.critChance + 0.12).toFixed(3); },
+  },
+  {
+    floor: 6,
+    id: 'soul_mirror',
+    name: 'Soul Mirror',
+    color: '#60a5fa',
+    desc: 'Parries restore 15 Shield and trigger a frost shockwave.',
+    apply: (s) => { s.soulMirror = true; },
+  },
+  {
+    floor: 7,
+    id: 'crown_of_first_bonk',
+    name: 'Crown of the First Bonk',
+    color: '#fbbf24',
+    desc: '+25% Raw Damage & +25% Score Multiplier.',
+    apply: (s) => { s.player.damageMult = +(s.player.damageMult + 0.25).toFixed(3); },
+  },
+];
+
+export const FLOOR_LORE = [
+  {
+    floor: 1,
+    title: 'I. The Sun-Baked Covenant',
+    tablet: 'Before the Fracture, the Courtyard rang with golden hammers. The First Bonklord forged eight seals to hold the hollow tide—yet pride cracked the sunstone.',
+  },
+  {
+    floor: 2,
+    title: 'II. Ashes of the Caldera',
+    tablet: 'When the magma rose, the Cinder Dreadlord drank the forge-fire. Only the stone Owl Statues remained cool enough to anchor a traveler’s soul.',
+  },
+  {
+    floor: 3,
+    title: 'III. The Eclipse Concordat',
+    tablet: 'Astronomers bound twin moons above the Sanctum to freeze time. Step through the cracked rune-arch and time itself still pauses for the worthy.',
+  },
+  {
+    floor: 4,
+    title: 'IV. Whispering Catacombs',
+    tablet: 'Every fallen vanguard left a weapon behind in the ash. Listen to the steel: timed deflection turns a tyrant’s own wrath back upon its posture.',
+  },
+  {
+    floor: 5,
+    title: 'V. The Jade Tides',
+    tablet: 'Beneath the sunken crypt lies emerald phosphor that never dims. The Lich-King hoarded it to cheat entropy, forgetting that stillness invites ruin.',
+  },
+  {
+    floor: 6,
+    title: 'VI. Crucible of Oaths',
+    tablet: 'Here relics are tempered twice: once in flame, once in mastery. Pair a fifth-tier armament with its kindred tome to awaken its true form.',
+  },
+  {
+    floor: 7,
+    title: 'VII. Spire Beyond Stars',
+    tablet: 'At the edge of gravity, the Void Harbinger watches timelines fray. Those who dodge at the razor’s edge steal a spark of counter-light.',
+  },
+  {
+    floor: 8,
+    title: 'VIII. The Eternal Bonk',
+    tablet: 'Eight seals broken, eight relics remembered. Strike true against the Eternal Bonklord—no single blow may fell a god, only rhythm and resolve.',
+  },
+];
 
 export const META_UPGRADES = {
   vitality: {
@@ -298,7 +537,7 @@ export const META_UPGRADES = {
   },
 };
 
-// 8 Escalating Floors — each floor intensifies enemy scaling, spawn cadence, elites, and boss patterns
+// 8 Escalating Floors — 130m multi-sector arenas with distinct themes & boss patterns
 export const STAGES = [
   {
     floor: 1,
@@ -307,7 +546,7 @@ export const STAGES = [
     skyTop: 0x1b2240,
     skyHorizon: 0xd97736,
     fogColor: 0x3b242c,
-    fogDensity: 0.0112,
+    fogDensity: 0.0068,
     sunColor: 0xffd29d,
     sunIntensity: 2.4,
     hemiSky: 0xffb36b,
@@ -330,7 +569,7 @@ export const STAGES = [
     skyTop: 0x140b18,
     skyHorizon: 0xb91c1c,
     fogColor: 0x241019,
-    fogDensity: 0.012,
+    fogDensity: 0.0072,
     sunColor: 0xff8a5b,
     sunIntensity: 2.25,
     hemiSky: 0xf97316,
@@ -353,7 +592,7 @@ export const STAGES = [
     skyTop: 0x090b1a,
     skyHorizon: 0x6d28d9,
     fogColor: 0x15112b,
-    fogDensity: 0.012,
+    fogDensity: 0.0072,
     sunColor: 0xe9d5ff,
     sunIntensity: 2.3,
     hemiSky: 0xa78bfa,
@@ -376,7 +615,7 @@ export const STAGES = [
     skyTop: 0x18181b,
     skyHorizon: 0x78716c,
     fogColor: 0x221f22,
-    fogDensity: 0.0125,
+    fogDensity: 0.0074,
     sunColor: 0xfef08a,
     sunIntensity: 2.1,
     hemiSky: 0xd6d3d1,
@@ -399,7 +638,7 @@ export const STAGES = [
     skyTop: 0x041f1e,
     skyHorizon: 0x0f766e,
     fogColor: 0x092425,
-    fogDensity: 0.0124,
+    fogDensity: 0.0073,
     sunColor: 0x99f6e4,
     sunIntensity: 2.25,
     hemiSky: 0x2dd4bf,
@@ -422,7 +661,7 @@ export const STAGES = [
     skyTop: 0x1c0609,
     skyHorizon: 0xea580c,
     fogColor: 0x2b0c10,
-    fogDensity: 0.0128,
+    fogDensity: 0.0075,
     sunColor: 0xfdba74,
     sunIntensity: 2.45,
     hemiSky: 0xfb923c,
@@ -445,7 +684,7 @@ export const STAGES = [
     skyTop: 0x05071c,
     skyHorizon: 0x2563eb,
     fogColor: 0x0c1330,
-    fogDensity: 0.0122,
+    fogDensity: 0.0072,
     sunColor: 0xbae6fd,
     sunIntensity: 2.35,
     hemiSky: 0x60a5fa,
@@ -468,7 +707,7 @@ export const STAGES = [
     skyTop: 0x0f0716,
     skyHorizon: 0xd97706,
     fogColor: 0x1d1021,
-    fogDensity: 0.0118,
+    fogDensity: 0.0070,
     sunColor: 0xfef3c7,
     sunIntensity: 2.6,
     hemiSky: 0xfbbf24,

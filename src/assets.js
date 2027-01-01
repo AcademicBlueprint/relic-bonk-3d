@@ -148,6 +148,7 @@ export class AssetManager {
   constructor() {
     this.loader = new GLTFLoader();
     this.cache = new Map();
+    this.sharedResources = new Set();
     this.customHeroGltf = null;
     this.loadedCount = 0;
     this.totalCount = Object.keys(ASSET_URLS).length;
@@ -170,6 +171,16 @@ export class AssetManager {
               obj.receiveShadow = true;
               if (obj.material) {
                 obj.material.roughness = Math.min(0.85, (obj.material.roughness ?? 0.65));
+              }
+            }
+          });
+          gltf.scene.traverse(obj => {
+            if (obj.geometry) this.sharedResources.add(obj.geometry);
+            if (obj.material) {
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              for (const m of mats) {
+                this.sharedResources.add(m);
+                if (m.map) this.sharedResources.add(m.map);
               }
             }
           });
