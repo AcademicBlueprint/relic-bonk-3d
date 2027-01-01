@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Relic Bonk 3D — 8-Floor Stylized 3D Roguelike Arena Survivor</title>
+  <title>Relic Bonk 3D v2.5.0 — Rust/WASM + Three.js r187 Arena Roguelike</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
   {
@@ -17,7 +17,10 @@
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="damage-layer"></div>
+  <div id="chamber-fade"></div>
   <div id="toast"></div>
+  <div id="interact-prompt" class="hidden">[E] Interact</div>
+  <div id="perf-hud" class="hidden">FPS: -- | Draws: -- | WASM: --ms | DPR: 1.0</div>
 
   <!-- Active HUD -->
   <div id="hud" class="hidden">
@@ -38,7 +41,12 @@
           <div id="tome-strip" class="tome-strip"></div>
           <div class="ability-row">
             <span id="dash-pill" class="ability-pill">DASH READY</span>
+            <span id="parry-pill" class="ability-pill">PARRY [Q]</span>
             <span id="slam-pill" class="ability-pill cooldown">SLAM (AIR)</span>
+          </div>
+          <div id="quest-panel" class="quest-panel">
+            <div class="quest-title">Floor Quests</div>
+            <div id="quest-list" class="quest-list"></div>
           </div>
         </div>
 
@@ -46,6 +54,10 @@
           <div id="stage-title" class="stage-title">Floor 1/8 · Sun-Baked Relic Courtyard</div>
           <div id="timer-val" class="timer-val">00:00</div>
           <div id="sub-status" class="sub-status">Boss in 75s</div>
+          <div class="score-row">
+            <span id="score-val" class="score-val">SCORE 0</span>
+            <span id="cheat-badge" class="cheat-badge hidden">SANDBOX</span>
+          </div>
         </div>
 
         <div class="hud-right">
@@ -59,14 +71,18 @@
             <button id="btn-pause" type="button" class="icon-btn">Pause</button>
           </div>
           <div class="minimap-wrap">
-            <canvas id="minimap" width="116" height="116"></canvas>
+            <canvas id="minimap" width="124" height="124"></canvas>
           </div>
         </div>
       </div>
 
       <div id="boss-bar-wrap" class="hud-panel hidden">
-        <div id="boss-name" style="font-size:12px;font-weight:800;color:#fca5a5;margin-bottom:4px;text-align:center">Bone Warlord</div>
+        <div class="boss-header-row">
+          <div id="boss-name" style="font-size:12px;font-weight:800;color:#fca5a5">Bone Warlord</div>
+          <span id="boss-phase-badge" class="boss-phase-badge">PHASE 1</span>
+        </div>
         <div class="bar-track" style="height:13px"><div id="boss-fill" class="bar-fill fill-boss" style="width:100%"></div></div>
+        <div class="bar-track" style="height:6px;margin-top:4px"><div id="boss-posture-fill" class="bar-fill fill-posture" style="width:0%"></div></div>
       </div>
 
       <div id="shrine-bar-wrap" class="hud-panel hidden">
@@ -86,14 +102,14 @@
 
   <!-- Title / Hero Select Overlay -->
   <div id="title-overlay" class="overlay">
-    <div class="modal-card">
+    <div class="modal-card title-modal-card">
       <div class="title-top-row">
-        <span class="title-badge">8-Floor 3D Roguelike Arena · Three.js r187</span>
+        <span class="title-badge">v2.5.0 · Rust/WASM + Three.js r187</span>
         <span id="vault-gold-badge" class="vault-gold-badge">Vault Gold: 0</span>
       </div>
       <h1 class="modal-title">RELIC BONK 3D</h1>
       <p class="modal-sub">
-        Conquer 8 escalating relic floors from the Sun-Baked Courtyard to the Throne of the Eternal Bonk. Jump, air-slam, charge shrines, stack 7 auto-firing weapons &amp; 6 tomes, and bank gold in your Relic Vault.
+        Explore massive 130m relic arenas, uncover Secret Chambers &amp; Ancient Lore, save at Owl Statues, master active 3-hit combos, Parry &amp; Just-Dodge, and evolve 7 weapons across 8 escalating floors.
       </p>
 
       <div id="continue-banner" class="continue-banner hidden">
@@ -104,31 +120,23 @@
         </div>
       </div>
 
-      <div id="hero-grid" class="hero-grid">
-        <button type="button" class="hero-card selected" data-hero="knight">
-          <div class="hero-name" style="color:#f59e0b">Sir Bonk</div>
-          <div class="hero-role">Relic Vanguard · Relic Sword</div>
-          <div class="hero-passive">+20 Shield &amp; heavy cleave knockback</div>
-          <div class="hero-stats"><span class="hero-stat-tag">HP 120</span><span class="hero-stat-tag">SHD 20</span><span class="hero-stat-tag">CRIT 12%</span></div>
-        </button>
-        <button type="button" class="hero-card" data-hero="mage">
-          <div class="hero-name" style="color:#38bdf8">Ignis</div>
-          <div class="hero-role">Cinder Arcanist · Firestaff</div>
-          <div class="hero-passive">+20% Blast Area &amp; +8% Spell Power</div>
-          <div class="hero-stats"><span class="hero-stat-tag">HP 95</span><span class="hero-stat-tag">SHD 15</span><span class="hero-stat-tag">CRIT 15%</span></div>
-        </button>
-        <button type="button" class="hero-card" data-hero="barbarian">
-          <div class="hero-name" style="color:#ef4444">Crag</div>
-          <div class="hero-role">Obsidian Breaker · Orbiting Crags</div>
-          <div class="hero-passive">+18% Raw Damage &amp; Massive Slam</div>
-          <div class="hero-stats"><span class="hero-stat-tag">HP 135</span><span class="hero-stat-tag">SHD 10</span><span class="hero-stat-tag">CRIT 14%</span></div>
-        </button>
-        <button type="button" class="hero-card" data-hero="rogue">
-          <div class="hero-name" style="color:#a855f7">Vex</div>
-          <div class="hero-role">Dusk Strider · Piercing Bow</div>
-          <div class="hero-passive">+16% Move Speed &amp; +25% Crit Chance</div>
-          <div class="hero-stats"><span class="hero-stat-tag">HP 90</span><span class="hero-stat-tag">SHD 12</span><span class="hero-stat-tag">CRIT 25%</span></div>
-        </button>
+      <div class="hero-stage-layout">
+        <div class="hero-preview-box">
+          <canvas id="hero-preview-canvas" width="220" height="220"></canvas>
+          <div class="hero-preview-hint">Drag to Rotate Hero</div>
+        </div>
+        <div id="hero-grid" class="hero-grid"></div>
+      </div>
+
+      <!-- Difficulty Selector -->
+      <div class="difficulty-section">
+        <span class="difficulty-label">Difficulty</span>
+        <div id="difficulty-row" class="difficulty-row">
+          <button type="button" class="diff-pill" data-diff="pilgrim">Pilgrim</button>
+          <button type="button" class="diff-pill selected" data-diff="vanguard">Vanguard</button>
+          <button type="button" class="diff-pill" data-diff="relic_hunter">Relic Hunter</button>
+          <button type="button" class="diff-pill" data-diff="eternal_nightmare">Eternal Nightmare</button>
+        </div>
       </div>
 
       <!-- Persistent Relic Vault Meta-Progression -->
@@ -143,22 +151,24 @@
       <div class="btn-row">
         <button id="btn-start" type="button" class="btn-primary">ENTER FLOOR 1</button>
         <div class="btn-group">
-          <button id="btn-glb-upload" type="button" class="btn-secondary">Load Sketchfab .GLB</button>
+          <button id="btn-codex" type="button" class="btn-secondary">Codex &amp; Lore</button>
+          <button id="btn-glb-upload" type="button" class="btn-secondary">Load .GLB</button>
           <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
           <button id="btn-export-save" type="button" class="btn-secondary">Export Save</button>
           <button id="btn-import-save" type="button" class="btn-secondary">Import Save</button>
           <input id="save-file-input" type="file" accept=".json" class="hidden" />
           <button id="btn-quality" type="button" class="btn-secondary">Graphics: High</button>
           <button id="btn-touch-toggle" type="button" class="btn-secondary">Touch Pad: OFF</button>
+          <button id="btn-reset-profile" type="button" class="btn-danger">Reset Save</button>
         </div>
       </div>
 
       <div class="controls-hint">
-        <span>Move: WASD/Arrows · Jump: Space · Dash: Shift · Air-Slam: C/Ctrl · Restart: R</span>
-        <span id="best-stats">Best Run: 0 Kills · 00:00 · Floor 1/8</span>
+        <span>Move: WASD · Melee: J/LMB · Parry: Q/RMB · Dash: Shift · Jump: Space · Slam: C · Interact: E</span>
+        <span id="best-stats">Best: 0 Score · 0 Kills · Floor 1/8</span>
       </div>
       <div style="margin-top:8px">
-        <span id="model-status" class="model-status">Streaming CC0 KayKit 3D GLB models...</span>
+        <span id="model-status" class="model-status">Initializing Rust/WASM Core &amp; CC0 3D models...</span>
       </div>
     </div>
   </div>
@@ -173,41 +183,133 @@
     </div>
   </div>
 
-  <!-- Pause Modal -->
-  <div id="pause-overlay" class="overlay hidden">
-    <div class="modal-card" style="max-width:460px;text-align:center">
-      <span class="title-badge">Paused</span>
-      <h2 class="modal-title">Take a Breather</h2>
-      <p class="modal-sub">Press Esc or P to resume, or save your run to continue later.</p>
+  <!-- Owl Statue Save Modal -->
+  <div id="owl-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:480px;text-align:center">
+      <span class="title-badge">Owl Statue Sanctuary</span>
+      <h2 class="modal-title">Rest &amp; Save Run</h2>
+      <p id="owl-desc" class="modal-sub">
+        The stone Owl records your exact arena coordinates, floor progress, active relics, and restores 30% HP &amp; full Shield.
+      </p>
       <div class="btn-row" style="justify-content:center">
-        <button id="btn-resume" type="button" class="btn-primary">Resume</button>
-        <button id="btn-save-exit" type="button" class="btn-continue">Save &amp; Exit</button>
-        <button id="btn-restart-pause" type="button" class="btn-secondary">Restart Run</button>
-        <button id="btn-menu-pause" type="button" class="btn-secondary">Hero Select</button>
+        <button id="btn-owl-save-continue" type="button" class="btn-primary">Save &amp; Continue</button>
+        <button id="btn-owl-save-exit" type="button" class="btn-continue">Save &amp; Return to Title</button>
+        <button id="btn-owl-close" type="button" class="btn-secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lore Tablet Modal -->
+  <div id="lore-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:540px">
+      <span class="title-badge">Ancient Relic Tablet</span>
+      <h2 id="lore-title" class="modal-title">Tablet of the Courtyard</h2>
+      <p id="lore-body" class="lore-body"></p>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:16px">
+        <button id="btn-lore-close" type="button" class="btn-primary">Record in Codex [E / Esc]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Codex Modal -->
+  <div id="codex-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:680px">
+      <div class="title-top-row">
+        <span class="title-badge">Relic Codex</span>
+        <button id="btn-codex-close" type="button" class="btn-secondary">Close</button>
+      </div>
+      <h2 class="modal-title">Archives of the 8 Floors</h2>
+      <div class="tab-bar" id="codex-tabs">
+        <button type="button" class="tab-btn active" data-codex-tab="lore">Lore Tablets</button>
+        <button type="button" class="tab-btn" data-codex-tab="secrets">Secret Relics</button>
+        <button type="button" class="tab-btn" data-codex-tab="evolutions">Weapon Evolutions</button>
+      </div>
+      <div id="codex-content" class="codex-content"></div>
+    </div>
+  </div>
+
+  <!-- Tabbed Pause Modal -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="modal-card" style="max-width:540px">
+      <div class="title-top-row">
+        <span class="title-badge">Paused</span>
+        <span id="pause-cheat-note" class="cheat-badge hidden">SANDBOX RUN</span>
+      </div>
+      <h2 class="modal-title">Sanctuary Pause</h2>
+      <div class="tab-bar" id="pause-tabs">
+        <button type="button" class="tab-btn active" data-pause-tab="game">Game</button>
+        <button type="button" class="tab-btn" data-pause-tab="settings">Audio &amp; Graphics</button>
+        <button type="button" class="tab-btn" data-pause-tab="cheats">Cheats / Sandbox</button>
+      </div>
+
+      <!-- Tab: Game -->
+      <div id="pause-tab-game" class="pause-tab-panel">
+        <p class="modal-sub">Press Esc or P to resume. Save anytime or anchor at an Owl Statue in the arena.</p>
+        <div class="btn-row" style="justify-content:center">
+          <button id="btn-resume" type="button" class="btn-primary">Resume</button>
+          <button id="btn-save-exit" type="button" class="btn-continue">Save &amp; Exit</button>
+          <button id="btn-restart-pause" type="button" class="btn-secondary">Restart Run</button>
+          <button id="btn-menu-pause" type="button" class="btn-secondary">Hero Select</button>
+        </div>
+      </div>
+
+      <!-- Tab: Audio & Graphics -->
+      <div id="pause-tab-settings" class="pause-tab-panel hidden">
+        <div class="setting-row">
+          <label for="slider-bgm">Music (BGM) Volume</label>
+          <input id="slider-bgm" type="range" min="0" max="100" value="32" />
+        </div>
+        <div class="setting-row">
+          <label for="slider-sfx">Sound Effects (SFX) Volume</label>
+          <input id="slider-sfx" type="range" min="0" max="100" value="75" />
+        </div>
+        <div class="btn-row" style="margin-top:12px">
+          <button id="btn-perf-hud" type="button" class="btn-secondary">Perf HUD: OFF</button>
+          <button id="btn-pause-quality" type="button" class="btn-secondary">Graphics: High</button>
+        </div>
+      </div>
+
+      <!-- Tab: Cheats / Sandbox -->
+      <div id="pause-tab-cheats" class="pause-tab-panel hidden">
+        <p class="cheat-warning">
+          Warning: Activating any Sandbox Cheat permanently marks this run as <strong>SANDBOX</strong> and disqualifies it from Official High Scores.
+        </p>
+        <div class="cheat-grid">
+          <button type="button" class="cheat-btn" data-cheat="godMode">God Mode: OFF</button>
+          <button type="button" class="cheat-btn" data-cheat="infiniteGold">+5,000 Gold</button>
+          <button type="button" class="cheat-btn" data-cheat="maxLevel">+5 Levels</button>
+          <button type="button" class="cheat-btn" data-cheat="unlockEvolutions">Evolve All Weapons</button>
+          <button type="button" class="cheat-btn" data-cheat="spawnBoss">Spawn Floor Boss</button>
+          <button type="button" class="cheat-btn" data-cheat="skipFloor">Skip to Next Floor</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Game Over / Victory Modal -->
   <div id="end-overlay" class="overlay hidden">
-    <div class="modal-card" style="max-width:500px;text-align:center">
+    <div class="modal-card" style="max-width:560px;text-align:center">
       <span id="end-badge" class="title-badge">BONKED OUT</span>
       <h2 id="end-title" class="modal-title">Run Ended</h2>
       <p id="end-summary" class="modal-sub"></p>
-      <div class="btn-row" style="justify-content:center">
+      <div id="end-analytics" class="end-analytics"></div>
+      <div class="btn-row" style="justify-content:center;margin-top:14px">
         <button id="btn-restart-end" type="button" class="btn-primary">Play Again</button>
         <button id="btn-menu-end" type="button" class="btn-secondary">Relic Vault &amp; Heroes</button>
       </div>
     </div>
   </div>
 
-  <!-- Mobile / Tablet Multi-Touch Controls -->
+  <!-- Mobile / Tablet Multi-Touch Controls (4:3 Ergonomic Layout) -->
   <div id="touch-controls" class="hidden">
     <div id="joy-zone"><div id="joy-knob"></div></div>
     <div class="touch-actions">
-      <button id="touch-jump" type="button" class="touch-btn">JUMP</button>
+      <button id="touch-atk" type="button" class="touch-btn touch-atk">ATK</button>
+      <button id="touch-parry" type="button" class="touch-btn touch-parry">PARRY</button>
       <button id="touch-dash" type="button" class="touch-btn">DASH</button>
-      <button id="touch-slam" type="button" class="touch-btn" style="grid-column:span 2;justify-self:center">SLAM</button>
+      <button id="touch-jump" type="button" class="touch-btn">JUMP</button>
+      <button id="touch-slam" type="button" class="touch-btn">SLAM</button>
+      <button id="touch-interact" type="button" class="touch-btn touch-use">USE</button>
     </div>
   </div>
 
