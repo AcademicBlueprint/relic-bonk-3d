@@ -1,7 +1,20 @@
-// Relic Bonk 3D — Polished HUD, Tactical Minimap, Relic Vault, Save Controls & Touch UI
+// Relic Bonk 3D v2.5.0 — Polished HUD (Dirty-Flag Cached), Tactical Minimap,
+// Relic Vault, Difficulty, Codex, Owl/Lore/Tabbed Pause Modals, Analytics & Touch UI
 
 import * as THREE from 'three';
-import { ARENA_RADIUS, HEROES, WEAPONS, TOMES, STAGES, BOSS_SPAWN_TIME, META_UPGRADES } from './config.js';
+import {
+  ARENA_RADIUS,
+  HEROES,
+  WEAPONS,
+  TOMES,
+  STAGES,
+  BOSS_SPAWN_TIME,
+  META_UPGRADES,
+  DIFFICULTIES,
+  FLOOR_LORE,
+  SECRET_BUFFS,
+  WEAPON_EVOLUTIONS,
+} from './config.js';
 import { loadProfile, loadActiveRun, getMetaUpgradeCost } from './state.js';
 
 export class UIManager {
@@ -12,6 +25,16 @@ export class UIManager {
     this.joyVec = { x: 0, y: 0 };
     this.dmgPool = [];
 
+    // Dirty-flag caches (fixes Bug B3: avoid innerHTML rebuild every frame)
+    this._lastWeaponKey = '';
+    this._lastTomeKey = '';
+    this._lastBuffKey = '';
+    this._lastQuestKey = '';
+
+    // 2-click destructive confirmation timers
+    this._confirmResetProfile = false;
+    this._confirmRestart = false;
+
     this.el = {
       hud: document.getElementById('hud'),
       hpFill: document.getElementById('hp-fill'),
@@ -21,10 +44,14 @@ export class UIManager {
       weaponStrip: document.getElementById('weapon-strip'),
       tomeStrip: document.getElementById('tome-strip'),
       dashPill: document.getElementById('dash-pill'),
+      parryPill: document.getElementById('parry-pill'),
       slamPill: document.getElementById('slam-pill'),
+      questList: document.getElementById('quest-list'),
       stageTitle: document.getElementById('stage-title'),
       timerVal: document.getElementById('timer-val'),
       subStatus: document.getElementById('sub-status'),
+      scoreVal: document.getElementById('score-val'),
+      cheatBadge: document.getElementById('cheat-badge'),
       killsVal: document.getElementById('kills-val'),
       goldVal: document.getElementById('gold-val'),
       comboVal: document.getElementById('combo-val'),
@@ -33,11 +60,15 @@ export class UIManager {
       buffRow: document.getElementById('buff-row'),
       bossWrap: document.getElementById('boss-bar-wrap'),
       bossName: document.getElementById('boss-name'),
+      bossPhaseBadge: document.getElementById('boss-phase-badge'),
       bossFill: document.getElementById('boss-fill'),
+      bossPostureFill: document.getElementById('boss-posture-fill'),
       shrineWrap: document.getElementById('shrine-bar-wrap'),
       shrineFill: document.getElementById('shrine-fill'),
       minimap: document.getElementById('minimap'),
       toast: document.getElementById('toast'),
+      interactPrompt: document.getElementById('interact-prompt'),
+      perfHud: document.getElementById('perf-hud'),
       damageLayer: document.getElementById('damage-layer'),
 
       titleOverlay: document.getElementById('title-overlay'),
@@ -47,12 +78,15 @@ export class UIManager {
       btnContinue: document.getElementById('btn-continue'),
       btnDiscardSave: document.getElementById('btn-discard-save'),
       heroGrid: document.getElementById('hero-grid'),
+      difficultyRow: document.getElementById('difficulty-row'),
       vaultGrid: document.getElementById('vault-grid'),
       bestStats: document.getElementById('best-stats'),
       modelStatus: document.getElementById('model-status'),
       btnStart: document.getElementById('btn-start'),
+      btnCodex: document.getElementById('btn-codex'),
       btnQuality: document.getElementById('btn-quality'),
       btnTouchToggle: document.getElementById('btn-touch-toggle'),
+      btnResetProfile: document.getElementById('btn-reset-profile'),
       glbInput: document.getElementById('glb-file-input'),
       btnGlbUpload: document.getElementById('btn-glb-upload'),
       btnExportSave: document.getElementById('btn-export-save'),
@@ -64,16 +98,41 @@ export class UIManager {
       levelSub: document.getElementById('level-sub'),
       upgradeGrid: document.getElementById('upgrade-grid'),
 
+      owlOverlay: document.getElementById('owl-overlay'),
+      btnOwlSaveContinue: document.getElementById('btn-owl-save-continue'),
+      btnOwlSaveExit: document.getElementById('btn-owl-save-exit'),
+      btnOwlClose: document.getElementById('btn-owl-close'),
+
+      loreOverlay: document.getElementById('lore-overlay'),
+      loreTitle: document.getElementById('lore-title'),
+      loreBody: document.getElementById('lore-body'),
+      btnLoreClose: document.getElementById('btn-lore-close'),
+
+      codexOverlay: document.getElementById('codex-overlay'),
+      codexTabs: document.getElementById('codex-tabs'),
+      codexContent: document.getElementById('codex-content'),
+      btnCodexClose: document.getElementById('btn-codex-close'),
+
       pauseOverlay: document.getElementById('pause-overlay'),
+      pauseCheatNote: document.getElementById('pause-cheat-note'),
+      pauseTabs: document.getElementById('pause-tabs'),
+      pauseTabGame: document.getElementById('pause-tab-game'),
+      pauseTabSettings: document.getElementById('pause-tab-settings'),
+      pauseTabCheats: document.getElementById('pause-tab-cheats'),
       btnResume: document.getElementById('btn-resume'),
       btnSaveExit: document.getElementById('btn-save-exit'),
       btnRestartPause: document.getElementById('btn-restart-pause'),
       btnMenuPause: document.getElementById('btn-menu-pause'),
+      sliderBgm: document.getElementById('slider-bgm'),
+      sliderSfx: document.getElementById('slider-sfx'),
+      btnPerfHud: document.getElementById('btn-perf-hud'),
+      btnPauseQuality: document.getElementById('btn-pause-quality'),
 
       endOverlay: document.getElementById('end-overlay'),
       endBadge: document.getElementById('end-badge'),
       endTitle: document.getElementById('end-title'),
       endSummary: document.getElementById('end-summary'),
+      endAnalytics: document.getElementById('end-analytics'),
       btnRestartEnd: document.getElementById('btn-restart-end'),
       btnMenuEnd: document.getElementById('btn-menu-end'),
 
@@ -82,15 +141,21 @@ export class UIManager {
       touchControls: document.getElementById('touch-controls'),
       joyZone: document.getElementById('joy-zone'),
       joyKnob: document.getElementById('joy-knob'),
+      touchAtk: document.getElementById('touch-atk'),
+      touchParry: document.getElementById('touch-parry'),
       touchJump: document.getElementById('touch-jump'),
       touchDash: document.getElementById('touch-dash'),
       touchSlam: document.getElementById('touch-slam'),
+      touchInteract: document.getElementById('touch-interact'),
     };
 
     this.mapCtx = this.el.minimap ? this.el.minimap.getContext('2d') : null;
     this.selectedHeroId = 'knight';
+    this.selectedDifficulty = 'vanguard';
     this.highQuality = !this.touchEnabled;
+    this.perfHudVisible = false;
     this.muted = false;
+    this.activeCodexTab = 'lore';
 
     this._initHeroCards();
     this._bindEvents();
@@ -160,7 +225,8 @@ export class UIManager {
     const savedRun = loadActiveRun();
     const mm = String(Math.floor(profile.bestTime / 60)).padStart(2, '0');
     const ss = String(profile.bestTime % 60).padStart(2, '0');
-    this.el.bestStats.textContent = `Best: ${profile.bestKills} Kills · ${mm}:${ss} · Floor ${profile.bestStage}/${STAGES.length}`;
+    this.el.bestStats.textContent =
+      `Best Score: ${profile.bestScore || 0} · ${profile.bestKills} Kills · ${mm}:${ss} · Floor ${profile.bestStage}/${STAGES.length}`;
     this._renderVault(profile);
     this._initHeroCards();
 
@@ -168,7 +234,10 @@ export class UIManager {
       const hero = HEROES[savedRun.heroId];
       const floorNum = (savedRun.stageIndex || 0) + 1;
       const floorName = STAGES[savedRun.stageIndex % STAGES.length]?.name || `Floor ${floorNum}`;
-      this.el.continueInfo.textContent = `Saved Run: ${hero.name} · Floor ${floorNum}/${STAGES.length} (${floorName}) · Lv.${savedRun.level} · 🪙 ${savedRun.gold}`;
+      const diffName = DIFFICULTIES[savedRun.difficulty]?.name || 'Vanguard';
+      const owlTag = savedRun.owlAnchor ? ' · 🦉 Owl Anchor' : '';
+      this.el.continueInfo.textContent =
+        `Saved Run: ${hero.name} (${diffName}) · Floor ${floorNum}/${STAGES.length} (${floorName}) · Lv.${savedRun.level}${owlTag}`;
       this.el.continueBanner.classList.remove('hidden');
     } else {
       this.el.continueBanner.classList.add('hidden');
@@ -176,16 +245,125 @@ export class UIManager {
   }
 
   _bindEvents() {
-    this.el.btnStart.addEventListener('click', () => this.handlers.onStart?.(this.selectedHeroId));
+    this.el.btnStart.addEventListener('click', () =>
+      this.handlers.onStart?.(this.selectedHeroId, this.selectedDifficulty)
+    );
     this.el.btnContinue.addEventListener('click', () => this.handlers.onContinueRun?.());
     this.el.btnDiscardSave.addEventListener('click', () => this.handlers.onDiscardSave?.());
     this.el.btnPause.addEventListener('click', () => this.handlers.onTogglePause?.());
     this.el.btnResume.addEventListener('click', () => this.handlers.onTogglePause?.());
     this.el.btnSaveExit.addEventListener('click', () => this.handlers.onSaveAndExit?.());
-    this.el.btnRestartPause.addEventListener('click', () => this.handlers.onRestart?.());
     this.el.btnMenuPause.addEventListener('click', () => this.handlers.onReturnTitle?.());
     this.el.btnRestartEnd.addEventListener('click', () => this.handlers.onRestart?.());
     this.el.btnMenuEnd.addEventListener('click', () => this.handlers.onReturnTitle?.());
+
+    // 2-click safe restart in pause menu
+    this.el.btnRestartPause.addEventListener('click', () => {
+      if (!this._confirmRestart) {
+        this._confirmRestart = true;
+        this.el.btnRestartPause.textContent = 'Confirm Restart?';
+        setTimeout(() => {
+          this._confirmRestart = false;
+          this.el.btnRestartPause.textContent = 'Restart Run';
+        }, 3000);
+        return;
+      }
+      this._confirmRestart = false;
+      this.el.btnRestartPause.textContent = 'Restart Run';
+      this.handlers.onRestart?.();
+    });
+
+    // 2-click safe full profile reset
+    this.el.btnResetProfile?.addEventListener('click', () => {
+      if (!this._confirmResetProfile) {
+        this._confirmResetProfile = true;
+        this.el.btnResetProfile.textContent = 'Confirm Wipe?';
+        setTimeout(() => {
+          this._confirmResetProfile = false;
+          this.el.btnResetProfile.textContent = 'Reset Save';
+        }, 3500);
+        return;
+      }
+      this._confirmResetProfile = false;
+      this.el.btnResetProfile.textContent = 'Reset Save';
+      this.handlers.onResetProfile?.();
+    });
+
+    // Difficulty selector
+    this.el.difficultyRow?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.diff-pill');
+      if (!btn) return;
+      this.selectedDifficulty = btn.dataset.diff || 'vanguard';
+      for (const p of this.el.difficultyRow.querySelectorAll('.diff-pill')) {
+        p.classList.toggle('selected', p.dataset.diff === this.selectedDifficulty);
+      }
+      const d = DIFFICULTIES[this.selectedDifficulty];
+      if (d) this.showToast(`${d.name}: ${d.subtitle}`, 2000);
+    });
+
+    // Pause tabs
+    this.el.pauseTabs?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab-btn');
+      if (!btn) return;
+      const tab = btn.dataset.pauseTab;
+      for (const b of this.el.pauseTabs.querySelectorAll('.tab-btn')) {
+        b.classList.toggle('active', b === btn);
+      }
+      this.el.pauseTabGame.classList.toggle('hidden', tab !== 'game');
+      this.el.pauseTabSettings.classList.toggle('hidden', tab !== 'settings');
+      this.el.pauseTabCheats.classList.toggle('hidden', tab !== 'cheats');
+    });
+
+    // Audio sliders & Perf HUD
+    this.el.sliderBgm?.addEventListener('input', (e) => {
+      this.handlers.onBgmVolume?.(Number(e.target.value) / 100);
+    });
+    this.el.sliderSfx?.addEventListener('input', (e) => {
+      this.handlers.onSfxVolume?.(Number(e.target.value) / 100);
+    });
+    this.el.btnPerfHud?.addEventListener('click', () => {
+      this.perfHudVisible = !this.perfHudVisible;
+      this.el.perfHud.classList.toggle('hidden', !this.perfHudVisible);
+      this.el.btnPerfHud.textContent = this.perfHudVisible ? 'Perf HUD: ON' : 'Perf HUD: OFF';
+    });
+    this.el.btnPauseQuality?.addEventListener('click', () => {
+      this.highQuality = !this.highQuality;
+      this._syncToggles();
+      this.handlers.onQualityToggle?.(this.highQuality);
+    });
+
+    // Sandbox cheats
+    this.el.pauseTabCheats?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.cheat-btn');
+      if (!btn) return;
+      const cheatKey = btn.dataset.cheat;
+      const active = this.handlers.onTriggerCheat?.(cheatKey);
+      if (cheatKey === 'godMode') {
+        btn.classList.toggle('active', Boolean(active));
+        btn.textContent = active ? 'God Mode: ON' : 'God Mode: OFF';
+      }
+    });
+
+    // Owl modal
+    this.el.btnOwlSaveContinue?.addEventListener('click', () => this.handlers.onOwlSave?.(false));
+    this.el.btnOwlSaveExit?.addEventListener('click', () => this.handlers.onOwlSave?.(true));
+    this.el.btnOwlClose?.addEventListener('click', () => this.handlers.onCloseModal?.());
+
+    // Lore modal
+    this.el.btnLoreClose?.addEventListener('click', () => this.handlers.onCloseModal?.());
+
+    // Codex modal
+    this.el.btnCodex?.addEventListener('click', () => this.openCodex());
+    this.el.btnCodexClose?.addEventListener('click', () => this.el.codexOverlay.classList.add('hidden'));
+    this.el.codexTabs?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab-btn');
+      if (!btn) return;
+      this.activeCodexTab = btn.dataset.codexTab;
+      for (const b of this.el.codexTabs.querySelectorAll('.tab-btn')) {
+        b.classList.toggle('active', b === btn);
+      }
+      this._renderCodexTab();
+    });
 
     this.el.btnMute.addEventListener('click', () => {
       this.muted = !this.muted;
@@ -205,7 +383,7 @@ export class UIManager {
     });
 
     this.el.btnGlbUpload.addEventListener('click', () => this.el.glbInput.click());
-    this.el.glbInput.addEventListener('change', ev => {
+    this.el.glbInput.addEventListener('change', (ev) => {
       const file = ev.target.files?.[0];
       if (file) this.handlers.onUploadCustomGLB?.(file);
       ev.target.value = '';
@@ -213,15 +391,64 @@ export class UIManager {
 
     this.el.btnExportSave.addEventListener('click', () => this.handlers.onExportSave?.());
     this.el.btnImportSave.addEventListener('click', () => this.el.saveInput.click());
-    this.el.saveInput.addEventListener('change', ev => {
+    this.el.saveInput.addEventListener('change', (ev) => {
       const file = ev.target.files?.[0];
       if (file) this.handlers.onImportSave?.(file);
       ev.target.value = '';
     });
   }
 
+  openCodex() {
+    this.el.codexOverlay.classList.remove('hidden');
+    this._renderCodexTab();
+  }
+
+  _renderCodexTab() {
+    const profile = loadProfile();
+    const discoveredLore = new Set(profile.codex?.lore || []);
+    const discoveredSecrets = new Set(profile.codex?.secrets || []);
+    const html = [];
+
+    if (this.activeCodexTab === 'lore') {
+      for (const l of FLOOR_LORE) {
+        const loreKey = `lore_floor_${l.floor}`;
+        const unlocked = discoveredLore.has(loreKey);
+        html.push(`
+          <div class="codex-entry ${unlocked ? '' : 'locked'}">
+            <div class="codex-entry-title">Floor ${l.floor} · ${unlocked ? l.title : '??? (Undiscovered Tablet)'}</div>
+            <div class="codex-entry-desc">${unlocked ? l.tablet : 'Explore the arena perimeter to read this ancient Relic Tablet.'}</div>
+          </div>
+        `);
+      }
+    } else if (this.activeCodexTab === 'secrets') {
+      for (const s of SECRET_BUFFS) {
+        const unlocked = discoveredSecrets.has(s.id);
+        html.push(`
+          <div class="codex-entry ${unlocked ? '' : 'locked'}">
+            <div class="codex-entry-title">${unlocked ? s.name : '??? (Hidden Secret Chamber Relic)'}</div>
+            <div class="codex-entry-desc">${unlocked ? s.desc : 'Discover hidden Secret Loading Zones on each floor to unlock.'}</div>
+          </div>
+        `);
+      }
+    } else {
+      for (const evo of Object.values(WEAPON_EVOLUTIONS)) {
+        const w = WEAPONS[evo.weaponId]?.name || evo.weaponId;
+        const t = TOMES[evo.tomeId]?.name || evo.tomeId;
+        html.push(`
+          <div class="codex-entry">
+            <div class="codex-entry-title" style="color:${evo.color}">${evo.name}</div>
+            <div class="codex-entry-desc">Requires <strong>${w} Lv.5</strong> + <strong>${t} Lv.2</strong> — ${evo.desc}</div>
+          </div>
+        `);
+      }
+    }
+    this.el.codexContent.innerHTML = html.join('');
+  }
+
   _syncToggles() {
-    this.el.btnQuality.textContent = this.highQuality ? 'Graphics: High' : 'Graphics: Tablet Eco';
+    const label = this.highQuality ? 'Graphics: High' : 'Graphics: Tablet Eco';
+    this.el.btnQuality.textContent = label;
+    if (this.el.btnPauseQuality) this.el.btnPauseQuality.textContent = label;
     this.el.btnTouchToggle.textContent = this.touchEnabled ? 'Touch Pad: ON' : 'Touch Pad: OFF';
     this.el.touchControls.classList.toggle('hidden', !this.touchEnabled);
   }
@@ -255,27 +482,46 @@ export class UIManager {
       this.joyVec.y = 0;
     };
 
-    zone.addEventListener('pointerdown', e => {
+    zone.addEventListener('pointerdown', (e) => {
       activeId = e.pointerId;
       zone.setPointerCapture?.(e.pointerId);
       updateStick(e.clientX, e.clientY);
     });
-    zone.addEventListener('pointermove', e => {
+    zone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== activeId) return;
       updateStick(e.clientX, e.clientY);
     });
-    zone.addEventListener('pointerup', e => {
+    zone.addEventListener('pointerup', (e) => {
       if (e.pointerId === activeId) resetStick();
     });
     zone.addEventListener('pointercancel', resetStick);
 
-    this.el.touchJump.addEventListener('pointerdown', e => { e.preventDefault(); this.handlers.onActionJump?.(); });
-    this.el.touchDash.addEventListener('pointerdown', e => { e.preventDefault(); this.handlers.onActionDash?.(); });
-    this.el.touchSlam.addEventListener('pointerdown', e => { e.preventDefault(); this.handlers.onActionSlam?.(); });
+    this.el.touchAtk?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionMelee?.(); });
+    this.el.touchParry?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionParry?.(); });
+    this.el.touchJump?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionJump?.(); });
+    this.el.touchDash?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionDash?.(); });
+    this.el.touchSlam?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionSlam?.(); });
+    this.el.touchInteract?.addEventListener('pointerdown', (e) => { e.preventDefault(); this.handlers.onActionInteract?.(); });
   }
 
   setModelStatus(text) {
     this.el.modelStatus.textContent = text;
+  }
+
+  setInteractPrompt(text) {
+    if (!this.el.interactPrompt) return;
+    if (!text) {
+      this.el.interactPrompt.classList.add('hidden');
+    } else {
+      this.el.interactPrompt.textContent = text;
+      this.el.interactPrompt.classList.remove('hidden');
+    }
+  }
+
+  updatePerfHud(fps, draws, wasmMs, dpr) {
+    if (!this.perfHudVisible || !this.el.perfHud) return;
+    this.el.perfHud.textContent =
+      `FPS: ${Math.round(fps)} | Draws: ${draws} | WASM: ${wasmMs.toFixed(2)}ms | DPR: ${dpr.toFixed(2)}`;
   }
 
   showToast(msg, ms = 2200) {
@@ -285,23 +531,64 @@ export class UIManager {
     this.toastTimer = setTimeout(() => this.el.toast.classList.remove('show'), ms);
   }
 
+  showLoreModal(lore) {
+    this.el.loreTitle.textContent = lore.title;
+    this.el.loreBody.textContent = lore.tablet || lore.body || '';
+    this.el.loreOverlay.classList.remove('hidden');
+  }
+
   setMode(mode, state) {
     this.el.titleOverlay.classList.toggle('hidden', mode !== 'title');
     this.el.levelOverlay.classList.toggle('hidden', mode !== 'levelup' && mode !== 'chest');
+    this.el.owlOverlay.classList.toggle('hidden', mode !== 'owl');
+    this.el.loreOverlay.classList.toggle('hidden', mode !== 'lore');
     this.el.pauseOverlay.classList.toggle('hidden', mode !== 'paused');
     this.el.endOverlay.classList.toggle('hidden', mode !== 'gameover' && mode !== 'victory');
     this.el.hud.classList.toggle('hidden', mode === 'title');
     this.el.touchControls.classList.toggle('hidden', !this.touchEnabled || mode !== 'playing');
+    if (mode !== 'playing') this.setInteractPrompt(null);
 
+    if (mode === 'paused' && state) {
+      this.el.pauseCheatNote?.classList.toggle('hidden', !state.cheatsUsed);
+    }
     if (mode === 'title') this.refreshTitleMeta();
     if (mode === 'gameover' || mode === 'victory') {
       const mm = String(Math.floor(state.elapsed / 60)).padStart(2, '0');
       const ss = String(Math.floor(state.elapsed % 60)).padStart(2, '0');
       this.el.endBadge.textContent = mode === 'victory' ? 'ALL 8 FLOORS CONQUERED' : 'BONKED OUT';
       this.el.endTitle.textContent = mode === 'victory' ? 'Eternal Victory!' : 'Run Ended';
+      const statusTag = state.cheatsUsed ? 'SANDBOX RUN (Unranked)' : 'OFFICIAL RUN';
       this.el.endSummary.textContent =
-        `Floor ${state.stageIndex + 1}/${STAGES.length} · Level ${state.level} · ${state.kills} Skeletons Bonked · ${state.gold} Gold Banked · Survived ${mm}:${ss}`;
+        `${statusTag} · Floor ${state.stageIndex + 1}/${STAGES.length} · Lv.${state.level} · ${state.kills} Bonked · ${mm}:${ss}`;
+      this._renderEndAnalytics(state);
     }
+  }
+
+  _renderEndAnalytics(state) {
+    if (!this.el.endAnalytics) return;
+    const dmgEntries = Object.entries(state.weaponDamage || {}).sort((a, b) => b[1] - a[1]);
+    const totalDmg = dmgEntries.reduce((sum, [, v]) => sum + v, 0) || 1;
+    const bars = dmgEntries.slice(0, 6).map(([wid, val]) => {
+      const name = WEAPONS[wid]?.name || (wid === 'melee' ? 'Active Melee' : wid === 'slam' ? 'Air-Slam' : wid);
+      const pct = Math.min(100, Math.round((val / totalDmg) * 100));
+      return `
+        <div class="dmg-bar-row">
+          <span>${name}</span>
+          <div class="dmg-bar-track"><div class="dmg-bar-fill" style="width:${pct}%"></div></div>
+          <span style="text-align:right;color:#fde68a">${Math.round(val)}</span>
+        </div>
+      `;
+    }).join('');
+
+    this.el.endAnalytics.innerHTML = `
+      <div class="analytics-kpis">
+        <div class="analytics-kpi"><div class="analytics-kpi-val">${state.score || 0}</div><div class="analytics-kpi-lbl">Score</div></div>
+        <div class="analytics-kpi"><div class="analytics-kpi-val">${state.parryCount || 0}</div><div class="analytics-kpi-lbl">Parries</div></div>
+        <div class="analytics-kpi"><div class="analytics-kpi-val">${state.justDodgeCount || 0}</div><div class="analytics-kpi-lbl">Just-Dodges</div></div>
+        <div class="analytics-kpi"><div class="analytics-kpi-val">${(state.secretBuffs || []).length}</div><div class="analytics-kpi-lbl">Secrets</div></div>
+      </div>
+      ${bars || '<div style="font-size:12px;color:#94a3b8;text-align:center">No combat damage recorded.</div>'}
+    `;
   }
 
   showUpgradeModal(choices, isChest = false) {
@@ -329,13 +616,15 @@ export class UIManager {
   }
 
   spawnDamageNumber(worldX, worldY, worldZ, amount, isCrit, isSuperCrit, isFrost, camera) {
-    if (this.dmgPool.length > 38) {
+    if (this.dmgPool.length > 36) {
       const oldest = this.dmgPool.shift();
       oldest.node.remove();
     }
     const node = document.createElement('div');
     node.className = 'dmg-num' + (isSuperCrit ? ' dmg-super' : isCrit ? ' dmg-crit' : isFrost ? ' dmg-frost' : '');
-    node.textContent = isSuperCrit ? `${amount}!!` : isCrit ? `${amount}!` : `${amount}`;
+    node.textContent = typeof amount === 'string'
+      ? amount
+      : isSuperCrit ? `${amount}!!` : isCrit ? `${amount}!` : `${amount}`;
     this.el.damageLayer.appendChild(node);
 
     this.dmgPool.push({
@@ -361,7 +650,7 @@ export class UIManager {
     item.node.style.opacity = String(Math.max(0, 1 - item.age / item.life));
   }
 
-  renderMinimap(state, arena, enemies) {
+  renderMinimap(state, arena, enemies, arenaRadius = ARENA_RADIUS) {
     const ctx = this.mapCtx;
     if (!ctx) return;
     const w = this.el.minimap.width;
@@ -369,17 +658,17 @@ export class UIManager {
     const cx = w / 2;
     const cy = h / 2;
     const mapR = w * 0.45;
-    const scale = mapR / ARENA_RADIUS;
+    const scale = mapR / Math.max(10, arenaRadius);
 
     ctx.clearRect(0, 0, w, h);
 
-    // Arena background circle
-    ctx.fillStyle = 'rgba(18, 14, 28, 0.9)';
+    // Arena circle
+    ctx.fillStyle = state.inSecretChamber ? 'rgba(28, 12, 42, 0.92)' : 'rgba(18, 14, 28, 0.9)';
     ctx.beginPath();
     ctx.arc(cx, cy, mapR + 2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle radar crosshairs
+    // Radar rings & crosshairs
     ctx.strokeStyle = 'rgba(251, 191, 36, 0.16)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -390,32 +679,65 @@ export class UIManager {
     ctx.lineTo(cx, cy + mapR);
     ctx.stroke();
 
-    // Shrines (gold dots)
-    for (const sh of arena.shrines) {
-      if (sh.completed) continue;
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(cx + sh.x * scale - 2.5, cy + sh.z * scale - 2.5, 5, 5);
-    }
+    if (!state.inSecretChamber && arena) {
+      // Shrines (gold squares)
+      for (const sh of arena.shrines || []) {
+        if (sh.completed) continue;
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(cx + sh.x * scale - 2.5, cy + sh.z * scale - 2.5, 5, 5);
+      }
 
-    // Boss Altar
-    if (arena.bossAltar && !arena.bossAltar.triggered) {
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.arc(cx + arena.bossAltar.x * scale, cy + arena.bossAltar.z * scale, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      // Owl Statues (cyan diamonds)
+      for (const owl of arena.owlStatues || []) {
+        const ox = cx + owl.x * scale;
+        const oy = cy + owl.z * scale;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - 3.5);
+        ctx.lineTo(ox + 3.5, oy);
+        ctx.lineTo(ox, oy + 3.5);
+        ctx.lineTo(ox - 3.5, oy);
+        ctx.closePath();
+        ctx.fill();
+      }
 
-    // Stage Portal
-    if (state.portalActive && arena.portal) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx + arena.portal.x * scale, cy + arena.portal.z * scale, 4.5, 0, Math.PI * 2);
-      ctx.stroke();
+      // Lore Tablets (violet dots)
+      for (const lt of arena.loreTablets || []) {
+        if (lt.read) continue;
+        ctx.fillStyle = '#c084fc';
+        ctx.fillRect(cx + lt.x * scale - 2, cy + lt.z * scale - 2, 4, 4);
+      }
+
+      // Secret Zones (magenta rings)
+      for (const sz of arena.secretZones || []) {
+        if (sz.cleared) continue;
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx + sz.x * scale, cy + sz.z * scale, 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Boss Altar
+      if (arena.bossAltar && !arena.bossAltar.triggered) {
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(cx + arena.bossAltar.x * scale, cy + arena.bossAltar.z * scale, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Stage Portal
+      if (state.portalActive && arena.portal) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx + arena.portal.x * scale, cy + arena.portal.z * scale, 4.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
     // Enemies
-    for (const e of enemies) {
+    for (const e of enemies || []) {
       if (!e.alive) continue;
       const ex = cx + e.x * scale;
       const ey = cy + e.z * scale;
@@ -433,16 +755,25 @@ export class UIManager {
       }
     }
 
-    // Player marker
+    // Player marker + facing cone
     const px = cx + state.player.x * scale;
     const py = cy + state.player.z * scale;
+    const fx = Math.sin(state.player.yaw);
+    const fz = Math.cos(state.player.yaw);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + fx * 7, py + fz * 7);
+    ctx.stroke();
+
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(px, py, 3.2, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  updateHUD(dt, state, boss, activeShrine, camera, arena, enemies) {
+  updateHUD(dt, state, boss, activeShrine, camera, arena, enemies, arenaRadius = ARENA_RADIUS) {
     const p = state.player;
     const hpPct = p.maxHp > 0 ? Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100)) : 0;
     const shPct = p.maxShield > 0 ? Math.max(0, Math.min(100, (p.shield / p.maxShield) * 100)) : 0;
@@ -455,7 +786,7 @@ export class UIManager {
     this.el.xpFill.style.width = `${xpPct}%`;
     this.el.xpLabel.textContent = `LV ${state.level}`;
 
-    // Dash & Air-Slam ability status
+    // Dash, Parry, Slam status pills
     if (p.dashCooldown > 0) {
       this.el.dashPill.textContent = `DASH ${p.dashCooldown.toFixed(1)}s`;
       this.el.dashPill.classList.add('cooldown');
@@ -463,6 +794,17 @@ export class UIManager {
       this.el.dashPill.textContent = 'DASH READY';
       this.el.dashPill.classList.remove('cooldown');
     }
+
+    if (this.el.parryPill) {
+      if (p.parryCooldown > 0) {
+        this.el.parryPill.textContent = `PARRY ${p.parryCooldown.toFixed(1)}s`;
+        this.el.parryPill.classList.add('cooldown');
+      } else {
+        this.el.parryPill.textContent = 'PARRY [Q]';
+        this.el.parryPill.classList.remove('cooldown');
+      }
+    }
+
     if (!p.grounded) {
       this.el.slamPill.textContent = 'SLAM READY!';
       this.el.slamPill.classList.remove('cooldown');
@@ -472,14 +814,18 @@ export class UIManager {
     }
 
     const stage = STAGES[state.stageIndex % STAGES.length];
-    this.el.stageTitle.textContent = `Floor ${state.stageIndex + 1}/${STAGES.length} · ${stage.name}`;
-    this.el.stageTitle.style.color = stage.runeGlow;
+    this.el.stageTitle.textContent = state.inSecretChamber
+      ? `Secret Chamber · Floor ${state.stageIndex + 1}`
+      : `Floor ${state.stageIndex + 1}/${STAGES.length} · ${stage.name}`;
+    this.el.stageTitle.style.color = state.inSecretChamber ? '#e879f9' : stage.runeGlow;
 
     const mm = String(Math.floor(state.elapsed / 60)).padStart(2, '0');
     const ss = String(Math.floor(state.elapsed % 60)).padStart(2, '0');
     this.el.timerVal.textContent = `${mm}:${ss}`;
 
-    if (state.portalActive) {
+    if (state.inSecretChamber) {
+      this.el.subStatus.textContent = 'Claim the Secret Relic & exit via Portal';
+    } else if (state.portalActive) {
       this.el.subStatus.textContent = state.stageIndex + 1 >= STAGES.length
         ? 'Enter Blue Portal → Claim Victory!'
         : `Enter Blue Portal → Floor ${state.stageIndex + 2}`;
@@ -490,42 +836,91 @@ export class UIManager {
       this.el.subStatus.textContent = `${stage.bossName} in ${rem}s (or North Altar)`;
     }
 
+    if (this.el.scoreVal) this.el.scoreVal.textContent = `SCORE ${state.score || 0}`;
+    if (this.el.cheatBadge) this.el.cheatBadge.classList.toggle('hidden', !state.cheatsUsed);
+
     this.el.killsVal.textContent = `💀 ${state.kills}`;
     this.el.goldVal.textContent = `🪙 ${state.gold}`;
     this.el.comboVal.textContent = state.combo > 1 ? `🔥 ${state.combo}x` : '';
 
-    // Weapon chips
-    this.el.weaponStrip.innerHTML = state.weapons.map(w => {
-      const def = WEAPONS[w.id];
-      return `<span class="weapon-chip" style="border-color:${def.color};color:${def.color}">${def.name.split(' ')[0]} Lv.${w.level}</span>`;
-    }).join('');
+    // Dirty-flag cached weapon strip (Bug B3 fix)
+    const weaponKey = state.weapons.map((w) => `${w.id}:${w.level}:${w.evolved ? 1 : 0}`).join('|');
+    if (weaponKey !== this._lastWeaponKey) {
+      this._lastWeaponKey = weaponKey;
+      this.el.weaponStrip.innerHTML = state.weapons.map((w) => {
+        const def = WEAPONS[w.id];
+        const evo = w.evolved ? WEAPON_EVOLUTIONS[w.id] : null;
+        const label = evo ? `★ ${evo.name}` : `${def.name.split(' ')[0]} Lv.${w.level}`;
+        const col = evo ? evo.color : def.color;
+        return `<span class="weapon-chip" style="border-color:${col};color:${col}">${label}</span>`;
+      }).join('');
+    }
 
-    // Tome chips
+    // Dirty-flag cached tome strip
     const tomeEntries = Object.entries(state.tomes).filter(([, lv]) => lv > 0);
-    this.el.tomeStrip.innerHTML = tomeEntries.map(([tid, lv]) => {
-      const def = TOMES[tid];
-      if (!def) return '';
-      return `<span class="tome-chip" style="border-color:${def.color}">${def.shortName} ×${lv}</span>`;
-    }).join('');
+    const tomeKey = tomeEntries.map(([k, v]) => `${k}:${v}`).join('|');
+    if (tomeKey !== this._lastTomeKey) {
+      this._lastTomeKey = tomeKey;
+      this.el.tomeStrip.innerHTML = tomeEntries.map(([tid, lv]) => {
+        const def = TOMES[tid];
+        if (!def) return '';
+        return `<span class="tome-chip" style="border-color:${def.color}">${def.shortName} ×${lv}</span>`;
+      }).join('');
+    }
 
-    // Buff pills
+    // Dirty-flag cached buff pills (rounded to 0.5s buckets)
     const buffs = [];
     if (state.buffs.rage > 0) buffs.push(`⚡ RAGE ${state.buffs.rage.toFixed(1)}s`);
     if (state.buffs.shield > 0) buffs.push(`🛡 INVULN ${state.buffs.shield.toFixed(1)}s`);
     if (state.buffs.freeze > 0) buffs.push(`❄ FREEZE ${state.buffs.freeze.toFixed(1)}s`);
-    this.el.buffRow.innerHTML = buffs.map(b => `<span class="buff-pill">${b}</span>`).join('');
+    for (const sb of state.secretBuffs || []) {
+      const def = SECRET_BUFFS.find((item) => item.id === sb);
+      if (def) buffs.push(`✨ ${def.name}`);
+    }
+    const buffKey = buffs.join('|');
+    if (buffKey !== this._lastBuffKey) {
+      this._lastBuffKey = buffKey;
+      this.el.buffRow.innerHTML = buffs.map((b) => `<span class="buff-pill">${b}</span>`).join('');
+    }
 
-    // Boss bar
-    if (boss && boss.alive) {
+    // Dirty-flag cached floor quests
+    if (this.el.questList) {
+      const qKill = Math.min(25, state.floorKills || 0);
+      const qShrine = state.floorShrines || 0;
+      const qBoss = state.bossDefeated ? 1 : 0;
+      const questKey = `${qKill}|${qShrine}|${qBoss}|${(state.secretBuffs || []).length}`;
+      if (questKey !== this._lastQuestKey) {
+        this._lastQuestKey = questKey;
+        this.el.questList.innerHTML = `
+          <div class="quest-item ${qKill >= 25 ? 'done' : ''}"><span>Bonk 25 foes</span><span>${qKill}/25</span></div>
+          <div class="quest-item ${qShrine >= 1 ? 'done' : ''}"><span>Charge a Shrine</span><span>${Math.min(1, qShrine)}/1</span></div>
+          <div class="quest-item ${qBoss ? 'done' : ''}"><span>Defeat Floor Boss</span><span>${qBoss}/1</span></div>
+        `;
+      }
+    }
+
+    // Boss bar + phase + posture
+    if (boss && boss.alive && !state.inSecretChamber) {
       this.el.bossWrap.classList.remove('hidden');
       this.el.bossName.textContent = `${boss.name} (${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp})`;
       this.el.bossFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+      if (this.el.bossPhaseBadge) {
+        this.el.bossPhaseBadge.textContent = boss.staggered
+          ? 'STAGGERED!'
+          : boss.shielded
+            ? `PHASE ${boss.phase || 1} · SHIELD`
+            : `PHASE ${boss.phase || 1}`;
+      }
+      if (this.el.bossPostureFill) {
+        const posturePct = Math.min(100, Math.max(0, ((boss.posture || 0) / (boss.maxPosture || 100)) * 100));
+        this.el.bossPostureFill.style.width = `${posturePct}%`;
+      }
     } else {
       this.el.bossWrap.classList.add('hidden');
     }
 
     // Shrine bar
-    if (activeShrine && !activeShrine.completed && activeShrine.progress > 0) {
+    if (activeShrine && !activeShrine.completed && activeShrine.progress > 0 && !state.inSecretChamber) {
       this.el.shrineWrap.classList.remove('hidden');
       this.el.shrineFill.style.width = `${Math.min(100, activeShrine.progress * 100)}%`;
     } else {
@@ -534,7 +929,7 @@ export class UIManager {
 
     // Tactical Minimap
     if (arena && enemies) {
-      this.renderMinimap(state, arena, enemies);
+      this.renderMinimap(state, arena, enemies, arenaRadius);
     }
 
     // Floating damage numbers
